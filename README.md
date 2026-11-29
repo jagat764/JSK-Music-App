@@ -39,6 +39,14 @@ through `TextSanitizer`, which repeatedly decodes named and numeric entities, no
 `(From "…")` to typographic quotes and collapses whitespace. `TextSanitizerTest` covers the real
 cases, so a regression fails CI before it reaches a device.
 
+## If something goes wrong
+
+The app records uncaught crashes on the device itself — no analytics, nothing is sent anywhere.
+The next launch offers the exact stack trace with **Copy** and **Share**, and Settings keeps it under
+"Last crash report" until you clear it (there is also "Copy device diagnostics": app version, Android
+version, device model, ABI, API base and cache size). Pasting that into a bug report is enough to fix
+the issue properly, which is a lot better than "it crashed".
+
 ## Screens
 
 | Home | Search | Now playing |
@@ -174,3 +182,31 @@ redistributing or monetising streamed content may violate the rights holders' te
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Build and install
+
+Source and CI live in [jagat764/JSK-Music-App](https://github.com/jagat764/JSK-Music-App).
+
+**Install without building:** GitHub → **Actions** → the latest green **Build APK** run →
+artifact **`jsk-music-release-apk`** (~2.3 MB). A debug build is published alongside it as
+`jsk-music-debug-apk`.
+
+**Build locally:**
+```bash
+git clone https://github.com/jagat764/JSK-Music-App.git
+cd JSK-Music-App
+./gradlew :app:assembleRelease      # or :app:assembleDebug
+./gradlew :app:testDebugUnitTest    # 17 unit tests
+```
+Requires JDK 17 and the Android SDK (compileSdk 35). The API base URL can be overridden with
+`-PjskApiBase=https://your-host`.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `app/src/main/java/app/jskmusic/data/` | API client, DTOs and mappers, `TextSanitizer`, on-device library, settings, offline cache, downloader, crash log |
+| `app/src/main/java/app/jskmusic/playback/` | Media3 `MediaSessionService`, `PlayerController`, equalizer |
+| `app/src/main/java/app/jskmusic/ui/` | Compose root, navigation, screens and reusable components |
+| `app/src/test/` | JVM unit tests for text cleaning and stream-URL selection |
+| `.github/workflows/android.yml` | Builds debug + minified release APKs and runs the unit tests on every push |
