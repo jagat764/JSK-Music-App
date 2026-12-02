@@ -15,14 +15,16 @@ subscriptions, no paywalls: every feature is available to everyone.
 | Area | Features |
 | --- | --- |
 | **Playback** | Play/pause, next/previous, seek, shuffle, repeat (off → all → one), sleep timer, up-next queue |
-| **Background** | Media3 `MediaSessionService` → notification, lock-screen controls, Bluetooth/headset buttons, Android Auto, audio focus, becoming-noisy handling |
+| **Background** | Media3 `MediaSessionService` → notification, lock-screen controls, Bluetooth/headset buttons, Android Auto, audio focus, becoming-noisy handling. Tapping the notification opens the app itself |
 | **Instant home** | The home feed is cached in memory and on disk, so returning from a song or album paints immediately instead of refetching; pull down to refresh |
+| **Varied feed** | Every shelf rotates a pool of queries and results are shuffled, so the app does not show the same ten songs on every launch |
+| **Browsable categories** | Tap any category or language for a full paged screen that keeps loading more as you scroll — not a fixed set of ten |
 | **Discovery** | Trending shelf, curated mood shelves (Bollywood, Lo-Fi, Punjabi, Indie, 90s, Tamil…), popular albums, artists for you, playlists, "jump back in" recents |
 | **Search** | Debounced global search across songs, artists, albums and playlists, with browse chips |
 | **Artist pages** | Photo, follower count, verified badge, bio, popular tracks, discography |
 | **Album pages** | Full track list, total runtime, play + shuffle |
 | **Library (on-device)** | Liked songs, recently played, user-created playlists (create / add / remove) — stored in a local JSON file, no server |
-| **Offline** | Songs are cached to disk as you play them; animated download button in every ⋮ menu and on every album/playlist row (ring while fetching, pop-in check when done); cache size limit + one-tap clear; Offline tab in Library |
+| **Offline** | **Manual by default** — tap the arrow on a track or "Download for offline" in its ⋮ menu; nothing is saved in the background unless you switch on auto-save. Animated download button on every row (ring while fetching, pop-in check when done), cache size limit + one-tap clear, Offline tab in Library |
 | **Equalizer** | Real 5-band Android equalizer with 8 presets, bass boost and per-band sliders (Settings) |
 | **Autoplay radio** | Endless playback: similar songs are queued automatically when the queue runs out, plus a manual "Start song radio" per track |
 | **Speed & sharing** | 0.5x–2x playback speed, share a real song link (not just text) |
