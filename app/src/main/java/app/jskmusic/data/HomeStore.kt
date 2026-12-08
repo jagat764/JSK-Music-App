@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -36,8 +37,15 @@ class HomeStore(
 
     private var lastRefreshAt: Long = 0L
 
-    /** True once we have something worth painting (memory or disk). */
-    val hasContent: Boolean get() = _feed.value.trending.isNotEmpty()
+    /**
+     * True once we have something worth painting (memory or disk).
+     *
+     * Deliberately not "trending is non-empty": the Indian-only filter can leave
+     * a query with no songs while albums, artists and shelves are all fine. When
+     * that counted as "no content", the home screen decided it had failed and
+     * showed a retry row forever.
+     */
+    val hasContent: Boolean get() = hasContent(_feed.value)
 
     /**
      * Refresh if the cached feed is missing or older than [maxAgeMillis].
@@ -48,16 +56,31 @@ class HomeStore(
         return refresh()
     }
 
-    suspend fun refresh(): Boolean = refreshLock.withLock {
-        runCatching {
-            val fresh = api.homeFeed()
-            if (fresh.trending.isEmpty() && fresh.shelves.isEmpty()) return@runCatching false
-            _feed.value = fresh
-            lastRefreshAt = System.currentTimeMillis()
-            withContext(Dispatchers.IO) { persist(fresh) }
-            true
-        }.onFailure { Log.w(TAG, "Home refresh failed", it) }.getOrDefault(false)
+    suspend fun refresh(): Boolean {
+        // A hung home feed used to leave `refreshing` true forever, which is
+        // exactly what "the home page is not working" looked like: a skeleton
+        // that never resolved. Every refresh is now bounded.
+        return withTimeoutOrNull(REFRESH_TIMEOUT_MS) {
+            refreshLock.withLock {
+                runCatching {
+                    val fresh = api.homeFeed()
+                    if (!hasContent(fresh)) return@runCatching false
+                    _feed.value = fresh
+                    lastRefreshAt = System.currentTimeMillis()
+                    withContext(Dispatchers.IO) { persist(fresh) }
+                    true
+                }.onFailure { Log.w(TAG, "Home refresh failed", it) }.getOrDefault(false)
+            }
+        } ?: false
     }
+
+    private fun hasContent(feed: HomeFeed): Boolean =
+        feed.trending.isNotEmpty() ||
+            feed.albums.isNotEmpty() ||
+            feed.artists.isNotEmpty() ||
+            feed.playlists.isNotEmpty() ||
+            feed.shelves.values.any { it.isNotEmpty() } ||
+            feed.languages.values.any { it.isNotEmpty() }
 
     private fun loadFromDisk(): HomeFeed = runCatching {
         if (file.exists()) json.decodeFromString<HomeFeed>(file.readText()) else HomeFeed()
@@ -74,5 +97,7 @@ class HomeStore(
     private companion object {
         const val TAG = "HomeStore"
         const val STALE_AFTER_MS = 15 * 60 * 1000L
+        /** Hard ceiling on one refresh, so the UI can always stop waiting. */
+        const val REFRESH_TIMEOUT_MS = 25_000L
     }
 }
