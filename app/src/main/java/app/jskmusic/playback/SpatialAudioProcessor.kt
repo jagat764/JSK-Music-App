@@ -26,6 +26,16 @@ import kotlin.math.sin
  *  2. **Interaural level difference** — the leading ear is also made louder, and
  *     the effect is crossfaded in and out so switching it never clicks.
  *
+ * Two more pieces make it sound like a *room* rather than a pan knob, and both
+ * are what separates a convincing 8D effect from a cheap autopan:
+ *
+ *  3. **Head shadow** — the ear facing away from the sound is low-passed, because
+ *     a head blocks high frequencies. Level and delay alone leave the treble
+ *     untouched, which is why naive 8D sounds like a stereo widener.
+ *  4. **Early reflections** — a handful of short, decorrelated taps (4–12 ms)
+ *     suggests walls nearby. They are fed from a mono sum so the field stays
+ *     coherent, and they diffuse the image instead of smearing it.
+ *
  * A slow LFO sweeps the pan angle back and forth over several seconds.
  *
  * When disabled, [isActive] is false and the pipeline skips this processor
@@ -58,6 +68,19 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     @Volatile
     var orbitSeconds: Float = 12f
 
+    /**
+     * Effect depth, 1–16.
+     *
+     * A single "intensity" slider forced people to choose between *barely there*
+     * and *unusable*; a 1–16 scale is the same range with a usable middle. 8 is
+     * the sweet spot the name implies.
+     */
+    @Volatile
+    var level: Int = 8
+        set(value) {
+            field = value.coerceIn(1, 16)
+        }
+
     private var sampleRate = 44_100
     private var channelCount = 2
     private var bytesPerSample = 2
@@ -79,6 +102,26 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     /** Crossfade so toggling 8D does not pop. */
     private var wet = 0f
 
+    /**
+     * One-pole low-pass state for the head-shadowed ear. A real head attenuates
+     * roughly 1–2 dB/octave above ~1 kHz; this approximates that with a single
+     * pole whose cutoff follows the orbit.
+     */
+    private var shadowL = 0f
+    private var shadowR = 0f
+
+    /**
+     * Early-reflection ring buffers. Four taps at different lengths, fed from the
+     * mono sum, give a diffuse "walls around you" impression. Sizes are in
+     * samples and are re-derived per sample rate in onConfigure.
+     */
+    private var reflection = FloatArray(0)
+    private var reflectionIndex = 0
+    private var tapA = 0
+    private var tapB = 0
+    private var tapC = 0
+    private var tapD = 0
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         // Critical: if the effect is off we must report "no opinion" or ExoPlayer
         // drops the stream. It is never loaded when inactive anyway (the sink
@@ -96,25 +139,45 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         val delaySamples = (sampleRate * 0.045f).toInt().coerceAtLeast(64)
         delayBufferL = FloatArray(delaySamples)
         delayBufferR = FloatArray(delaySamples)
+
+        // Early reflections: taps between ~4 ms and ~13 ms. The buffer is a
+        // little longer than the last tap so reads never wrap onto live samples.
+        tapA = (sampleRate * 0.0043f).toInt().coerceAtLeast(8)
+        tapB = (sampleRate * 0.0067f).toInt().coerceAtLeast(8)
+        tapC = (sampleRate * 0.0091f).toInt().coerceAtLeast(8)
+        tapD = (sampleRate * 0.0129f).toInt().coerceAtLeast(8)
+        reflection = FloatArray(tapD + 1)
+        reflectionIndex = 0
+
         writeIndex = 0
         lfoPhase = 0.0
         wet = 0f
         gainL = 1f
         gainR = 1f
+        shadowL = 0f
+        shadowR = 0f
         return inputAudioFormat
     }
 
     override fun onFlush() {
         delayBufferL.fill(0f)
         delayBufferR.fill(0f)
+        reflection.fill(0f)
         writeIndex = 0
+        reflectionIndex = 0
+        shadowL = 0f
+        shadowR = 0f
     }
 
     override fun onReset() {
         delayBufferL = FloatArray(0)
         delayBufferR = FloatArray(0)
+        reflection = FloatArray(0)
         writeIndex = 0
+        reflectionIndex = 0
         wet = 0f
+        shadowL = 0f
+        shadowR = 0f
     }
 
     override fun isActive(): Boolean = active && !forcedOff
@@ -170,6 +233,19 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         // parse are the ones the decoder meant.
         val source = inputBuffer.duplicate().order(inputBuffer.order())
 
+        // Depth 0.45 (level 1) .. 1.0 (level 16). The floor keeps level 1 audible
+        // as motion rather than as a static widen.
+        val depth = 0.45f + (level - 1) * (0.55f / 15f)
+        // Reflection mix grows with depth: a suggestion of a room at low levels,
+        // a clear one at high.
+        val roomGain = (0.10f + (level - 1) * (0.12f / 15f)) * intensity
+
+        // Head-shadow coefficient. The one-pole follows a cutoff that rises as the
+        // sound comes round to that ear: cos-based, so the near ear keeps treble
+        // and the far ear loses it. 0.02 is a strong (bright) filter, 0.55 dark.
+        val shadowOpen = 0.55f
+        val shadowClosed = 0.04f
+
         val angleStep = (2.0 * PI) / (sampleRate.toDouble() * orbitSeconds.coerceAtLeast(1f))
         // A few milliseconds of Haas delay, scaled by intensity.
         val haasSamples = ((sampleRate * 0.004f) * intensity).toInt().coerceIn(1, delaySamples - 1)
@@ -200,16 +276,44 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             // ear completely, which sounds like a dead earbud rather than motion.
             val gL = cos(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
             val gR = sin(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
-            targetGainL = gL.coerceAtLeast(MIN_EAR_GAIN)
-            targetGainR = gR.coerceAtLeast(MIN_EAR_GAIN)
+
+            // Blend constant-power panning towards an even split by depth, so low
+            // levels widen the image instead of swinging it.
+            targetGainL = ((1f - depth) * 0.707f + depth * gL).coerceAtLeast(MIN_EAR_GAIN)
+            targetGainR = ((1f - depth) * 0.707f + depth * gR).coerceAtLeast(MIN_EAR_GAIN)
 
             gainL += (targetGainL - gainL) * glide
             gainR += (targetGainR - gainR) * glide
 
             wet += (intensity - wet) * glide
 
-            val wetL = (0.45f * left + 0.55f * delayedL) * gainL
-            val wetR = (0.45f * right + 0.55f * delayedR) * gainR
+            // 3. Head shadow. The ear away from the source is low-passed: as the
+            //    sound swings right (+pan), the left ear darkens and vice versa.
+            //    A one-pole is enough — the cue is the loss of treble, not detail.
+            val nearL = (1f - pan) * 0.5f   // 1 = source is left
+            val nearR = (1f + pan) * 0.5f   // 1 = source is right
+            val coeffL = shadowClosed + (shadowOpen - shadowClosed) * nearL
+            val coeffR = shadowClosed + (shadowOpen - shadowClosed) * nearR
+            shadowL += (delayedL - shadowL) * coeffL
+            shadowR += (delayedR - shadowR) * coeffR
+
+            // 4. Early reflections from the mono sum. Reading four taps at
+            //    different offsets and averaging them decorrelates the field
+            //    without the metallic ring a single long tap would give.
+            reflection[reflectionIndex] = (delayedL + delayedR) * 0.5f
+            val rA = tap(reflection, reflectionIndex, tapA)
+            val rB = tap(reflection, reflectionIndex, tapB)
+            val rC = tap(reflection, reflectionIndex, tapC)
+            val rD = tap(reflection, reflectionIndex, tapD)
+            reflectionIndex++
+            if (reflectionIndex >= reflection.size) reflectionIndex = 0
+            val room = (rA + rB - rC - rD) * 0.25f * roomGain
+
+            // The dry/early pair keeps the Haas delay forward; the shadowed copy
+            // carries the directional cue. Both are needed: delay localises, the
+            // filter tells the ear which side it came from.
+            val wetL = (0.30f * left + 0.70f * delayedL) * gainL + shadowL * 0.55f + room
+            val wetR = (0.30f * right + 0.70f * delayedR) * gainR + shadowR * 0.55f - room
 
             val outL = softClip(left * (1f - wet) + wetL * wet)
             val outR = softClip(right * (1f - wet) + wetR * wet)
@@ -236,6 +340,14 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
         inputBuffer.position(inputBuffer.limit())
         output.flip()
+    }
+
+    /** Reads `offset` samples behind the write head, wrapping once. */
+    private fun tap(buffer: FloatArray, head: Int, offset: Int): Float {
+        if (buffer.isEmpty()) return 0f
+        var index = head - offset
+        while (index < 0) index += buffer.size
+        return buffer[index]
     }
 
     private fun toPcm16(value: Float): Short =

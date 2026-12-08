@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Launcher shortcuts. Long-pressing the icon jumps straight to the thing you
+    actually opened the app for, which matters most for Search.
+
+    Each intent is explicit about targetClass and package so no other app can
+    claim it. MainActivity maps the action onto a route.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutId="search"
+        android:shortcutLongLabel="@string/shortcut_search_long"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="app.jskmusic.action.SEARCH"
+            android:targetClass="app.jskmusic.MainActivity"
+            android:targetPackage="app.jskmusic" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_library"
+        android:shortcutId="library"
+        android:shortcutLongLabel="@string/shortcut_library_long"
+        android:shortcutShortLabel="@string/shortcut_library">
+        <intent
+            android:action="app.jskmusic.action.LIBRARY"
+            android:targetClass="app.jskmusic.MainActivity"
+            android:targetPackage="app.jskmusic" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_studio"
+        android:shortcutId="studio"
+        android:shortcutLongLabel="@string/shortcut_studio_long"
+        android:shortcutShortLabel="@string/shortcut_studio">
+        <intent
+            android:action="app.jskmusic.action.STUDIO"
+            android:targetClass="app.jskmusic.MainActivity"
+            android:targetPackage="app.jskmusic" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

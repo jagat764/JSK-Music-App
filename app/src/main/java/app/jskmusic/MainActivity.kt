@@ -8,9 +8,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import app.jskmusic.ui.JskRoot
+import app.jskmusic.ui.Routes
 import app.jskmusic.ui.theme.JskMusicTheme
 
 class MainActivity : ComponentActivity() {
+
+    /** Set when a shortcut asks for a destination while the app is already open. */
+    private val pendingRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -21,14 +25,53 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as JskApp).container
         container.player.start()
+        // Bring back the last queue if the process was killed while playing.
+        // Paused on restore, never auto-playing.
+        container.player.restoreQueueIfNeeded()
 
         askForNotificationPermission()
 
+        // A launcher shortcut (or a jskmusic:// link) decides where to land.
+        val startRoute = routeFor(intent?.action ?: intent?.dataString)
+
         setContent {
             JskMusicTheme {
-                JskRoot(container = container)
+                JskRoot(
+                    container = container,
+                    startRoute = startRoute,
+                    externalRoute = pendingRoute
+                )
             }
         }
+    }
+
+    /**
+     * `singleTask` means a shortcut tapped while the app is already running does
+     * not create a new activity — it re-delivers the intent here. Without this
+     * the shortcut silently did nothing, which is worse than not having one.
+     */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        routeFor(intent.action ?: intent.dataString)?.let { pendingRoute.value = it }
+    }
+
+    /**
+     * Maps a shortcut action or deep link onto an app route.
+     *
+     * Both forms are accepted: the static shortcuts in res/xml/shortcuts.xml send
+     * an action, and `jskmusic://search` style links arrive as a data URI.
+     * Anything unrecognised lands on Home rather than on a blank screen.
+     */
+    private fun routeFor(key: String?): String? = when {
+        key == null -> null
+        key.contains("SEARCH", ignoreCase = true) -> Routes.SEARCH
+        key.contains("LIBRARY", ignoreCase = true) -> Routes.LIBRARY
+        key.contains("STUDIO", ignoreCase = true) -> Routes.STUDIO
+        key.contains("search", ignoreCase = true) -> Routes.SEARCH
+        key.contains("library", ignoreCase = true) -> Routes.LIBRARY
+        key.contains("studio", ignoreCase = true) -> Routes.STUDIO
+        else -> null
     }
 
     private fun askForNotificationPermission() {

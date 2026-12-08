@@ -86,14 +86,28 @@ import app.jskmusic.ui.screens.StudioScreen
 import app.jskmusic.ui.screens.NowPlayingScreen
 
 @Composable
-fun JskRoot(container: AppContainer) {
+/**
+ * @param startRoute where to open. Launcher shortcuts pass a deep link so a
+ * long-press on the icon can jump straight to Search, the Library or the Studio
+ * instead of always landing on Home.
+ */
+fun JskRoot(
+    container: AppContainer,
+    startRoute: String? = null,
+    /** Destination requested later by a shortcut while the app is already open. */
+    externalRoute: androidx.compose.runtime.MutableState<String?> = androidx.compose.runtime.mutableStateOf(null)
+) {
     CompositionLocalProvider(LocalAppContainer provides container) {
-        JskRootContent(container)
+        JskRootContent(container, startRoute, externalRoute)
     }
 }
 
 @Composable
-private fun JskRootContent(container: AppContainer) {
+private fun JskRootContent(
+    container: AppContainer,
+    startRoute: String? = null,
+    externalRoute: androidx.compose.runtime.MutableState<String?> = androidx.compose.runtime.mutableStateOf(null)
+) {
     val navController = rememberNavController()
         val player = container.player
         val playerState by player.state.collectAsStateWithLifecycle()
@@ -102,7 +116,17 @@ private fun JskRootContent(container: AppContainer) {
             mutableStateOf(if (CrashLog.hasCrash()) CrashLog.read() else null)
         }
 
-        val backStackEntry by navController.currentBackStackEntryAsState()
+        // A shortcut tapped while the app is running: navigate and clear the request
+    // so it fires exactly once.
+    val requestedRoute = externalRoute.value
+    LaunchedEffect(requestedRoute) {
+        if (requestedRoute != null) {
+            navController.navigate(requestedRoute) { launchSingleTop = true }
+            externalRoute.value = null
+        }
+    }
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route
 
         Box(
@@ -128,7 +152,7 @@ private fun JskRootContent(container: AppContainer) {
             ) { padding ->
                 NavHost(
                     navController = navController,
-                    startDestination = Routes.HOME,
+                    startDestination = startRoute?.takeIf { it.isNotBlank() } ?: Routes.HOME,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(bottom = padding.calculateBottomPadding()),
