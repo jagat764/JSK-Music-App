@@ -57,6 +57,16 @@ class IndianOnlyTest {
     }
 
     @Test
+    fun punctuationNeverDecidesWhetherASongIsIndian() {
+        // Credits arrive as "A.R. Rahman", "A R Rahman" and "AR Rahman"; all of
+        // them are the same person and all of them are Indian.
+        assertTrue(IndianOnly.keeps(track(artists = "A.R. Rahman")))
+        assertTrue(IndianOnly.keeps(track(artists = "A R Rahman")))
+        assertTrue(IndianOnly.keeps(track(album = "T-Series Bollywood Hits")))
+        assertTrue(IndianOnly.keeps(track(album = "T Series Hits")))
+    }
+
+    @Test
     fun anEnglishTaggedIndianTrackIsStillKept() {
         // English-language Indian music exists; the credit line wins over the tag.
         assertTrue(IndianOnly.keeps(track(language = "English", artists = "A.R. Rahman")))

@@ -76,9 +76,21 @@ object IndianOnly {
      */
     fun filter(tracks: List<Track>): List<Track> = tracks.filter { keeps(it) }
 
+    /** Same normalisation as the haystack, so "T-Series" matches "t series". */
+    private fun String.normalised(): String = lowercase()
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     private fun looksIndian(vararg fields: String?): Boolean {
-        val haystack = fields.filterNotNull().joinToString(" ").lowercase()
+        // Drop punctuation before matching: "A.R. Rahman" must still hit the
+        // "ar rahman" marker, and credits arrive with every punctuation style.
+        val haystack = fields.filterNotNull().joinToString(" ")
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
         if (haystack.isBlank()) return false
-        return INDIAN_MARKERS.any { haystack.contains(it) }
+        return INDIAN_MARKERS.any { haystack.contains(it.normalised()) }
     }
 }
