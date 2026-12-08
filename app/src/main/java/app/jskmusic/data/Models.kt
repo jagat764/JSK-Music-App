@@ -33,11 +33,99 @@ data class Track(
  * Where a track came from. There is exactly one catalogue now: the JioSaavn
  * service the app was built on. The type is kept (instead of being deleted) so
  * ids stay namespaced and old libraries keep resolving.
+ *
+ * [LenientMusicSourceSerializer] matters for existing users: a library or
+ * offline index written while other catalogues existed contains values like
+ * `"AUDIUS"`. Without this, decoding that file throws, the whole snapshot is
+ * discarded, and every liked song silently disappears. Unknown values are
+ * mapped back to the one catalogue instead.
  */
+object LenientMusicSourceSerializer : kotlinx.serialization.KSerializer<MusicSource> {
+    private val delegate = kotlinx.serialization.builtins.serializer<String>()
+
+    override val descriptor = delegate.descriptor
+
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: MusicSource) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): MusicSource {
+        val raw = decoder.decodeString()
+        return MusicSource.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            ?: MusicSource.JIOSAAVN
+    }
+}
+
+@Serializable(with = LenientMusicSourceSerializer::class)
 enum class MusicSource(val label: String) {
     JIOSAAVN("JioSaavn")
 }
 
+
+@Serializable
+data class AlbumSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val year: String? = null
+)
+
+@Serializable
+data class PlaylistSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null
+)
+
+@Serializable
+data class ArtistSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null
+)
+
+data class AlbumDetail(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val year: String? = null,
+    val trackCount: Int = 0,
+    val tracks: List<Track> = emptyList()
+)
+
+data class PlaylistDetail(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val trackCount: Int = 0,
+    val tracks: List<Track> = emptyList()
+)
+
+data class ArtistDetail(
+    val id: String,
+    val name: String,
+    val imageUrl: String? = null,
+    val followers: Long = 0,
+    val verified: Boolean = false,
+    val bio: String = "",
+    val topTracks: List<Track> = emptyList()
+)
+
+data class SearchResults(
+    val top: List<ArtistSummary> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+    val albums: List<AlbumSummary> = emptyList(),
+    val artists: List<ArtistSummary> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList()
+) {
+    val isEmpty: Boolean
+        get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
+}
 
 @Serializable
 data class UserPlaylist(

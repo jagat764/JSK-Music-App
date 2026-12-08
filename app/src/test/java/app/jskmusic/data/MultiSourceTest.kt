@@ -37,12 +37,9 @@ class MultiSourceTest {
         // parse and the user would silently lose everything. Keep such rows
         // loading by mapping unknown sources back to the single catalogue.
         val legacy = """{"id":"audius:YmJWK","title":"lofi mix","source":"AUDIUS"}"""
-        val decoded = runCatching { json.decodeFromString<Track>(legacy) }.getOrNull()
-        // Either it decodes (source normalised) or the loader must skip the row —
-        // it must never throw out of the store. Assert the safe property:
-        if (decoded != null) {
-            assertEquals(MusicSource.JIOSAAVN, decoded.source)
-        }
+        val decoded = json.decodeFromString<Track>(legacy)
+        assertEquals("losing a liked song is worse than a wrong label", MusicSource.JIOSAAVN, decoded.source)
+        assertEquals("lofi mix", decoded.title)
     }
 
     @Test
