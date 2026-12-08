@@ -42,14 +42,31 @@ class SpatialDepthTest {
         return out
     }
 
-    private fun render(level: Int, intensity: Float = 1f, frames: Int = 2048): ShortArray {
+    /**
+     * Renders one buffer and returns both the sample count and the samples.
+     *
+     * `processor.output` is Media3's `getOutput()`, which **hands the buffer over
+     * and replaces it with an empty one** — reading it twice yields silence the
+     * second time. Everything here captures it exactly once.
+     */
+    private fun renderDetailed(
+        level: Int,
+        intensity: Float = 1f,
+        frames: Int = 2048,
+        channels: Int = 2
+    ): Pair<Int, ShortArray> {
         val processor = SpatialAudioProcessor()
         processor.level = level
         processor.intensity = intensity
-        processor.configure(format())
-        processor.queueInput(tone(frames))
-        return shortsOf(processor.output)
+        processor.configure(format(channels = channels))
+        processor.queueInput(tone(frames, channels = channels))
+        val output = processor.output
+        val remaining = output.remaining()
+        return remaining to shortsOf(output)
     }
+
+    private fun render(level: Int, intensity: Float = 1f, frames: Int = 2048): ShortArray =
+        renderDetailed(level, intensity, frames).second
 
     @Test
     fun levelIsClampedToOneToSixteen() {
@@ -66,22 +83,12 @@ class SpatialDepthTest {
 
     @Test
     fun everyLevelProducesAudioOfTheSameLength() {
+        val frames = 1024
         (1..16).forEach { level ->
-            val processor = SpatialAudioProcessor()
-            processor.level = level
-            processor.intensity = 1f
-            processor.configure(format())
-            val frames = 1024
-            processor.queueInput(tone(frames))
-            assertEquals(
-                "level $level changed the byte count",
-                frames * 2 * 2,
-                processor.output.remaining()
-            )
-            assertTrue(
-                "level $level produced silence",
-                shortsOf(processor.output).any { it != 0.toShort() }
-            )
+            // Captured once: reading the output twice would come back empty.
+            val (bytes, samples) = renderDetailed(level = level, frames = frames)
+            assertEquals("level $level changed the byte count", frames * 2 * 2, bytes)
+            assertTrue("level $level produced silence", samples.any { it != 0.toShort() })
         }
     }
 
@@ -117,18 +124,11 @@ class SpatialDepthTest {
 
     @Test
     fun monoStillWorksAtEveryLevel() {
+        val frames = 512
         (1..16 step 3).forEach { level ->
-            val processor = SpatialAudioProcessor()
-            processor.level = level
-            processor.intensity = 1f
-            processor.configure(format(channels = 1))
-            val frames = 512
-            processor.queueInput(tone(frames, channels = 1))
-            assertEquals(
-                "mono level $level emitted the wrong number of samples",
-                frames * 2,
-                processor.output.remaining()
-            )
+            val (bytes, samples) = renderDetailed(level = level, frames = frames, channels = 1)
+            assertEquals("mono level $level emitted the wrong byte count", frames * 2, bytes)
+            assertTrue("mono level $level produced silence", samples.any { it != 0.toShort() })
         }
     }
 
