@@ -541,9 +541,10 @@ private fun HomeHeader(greeting: String, onOpenSearch: () -> Unit, onOpenSetting
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = greeting.ifBlank { "JSK" },
-                style = MaterialTheme.typography.bodySmall,
-                color = JskColors.TextSecondary
+                text = greeting.ifBlank { "JSK Music" },
+                style = MaterialTheme.typography.labelMedium,
+                color = JskColors.TextSecondary,
+                letterSpacing = 0.4.sp
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -554,7 +555,8 @@ private fun HomeHeader(greeting: String, onOpenSearch: () -> Unit, onOpenSetting
                     letterSpacing = (-1).sp
                 )
                 Spacer(Modifier.width(8.dp))
-                Pill("free")
+                // Says plainly what this catalogue is: Indian music only.
+                Pill("INDIAN")
             }
         }
         Box(
