@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Language
@@ -139,6 +140,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                     subtitle = "Keep the music going with similar songs when the queue runs out",
                     checked = state.autoplayRadio,
                     onCheckedChange = { settings.setAutoplayRadio(it) }
+                )
+            }
+        }
+
+        // ------------------------------------------------------ sound
+        item {
+            SettingsSection(title = "Sound", icon = Icons.AutoMirrored.Rounded.VolumeUp) {
+                SettingsToggle(
+                    title = "Skip silence",
+                    subtitle = "Jump over long silent stretches in a track",
+                    checked = state.skipSilence,
+                    onCheckedChange = { settings.setSkipSilence(it) }
+                )
+                Spacer(Modifier.height(10.dp))
+                SettingsToggle(
+                    title = "Even out volume",
+                    subtitle = "Trims the loudest tracks so quiet ones are not lost. " +
+                        "An approximation, not measured loudness",
+                    checked = state.normalizeVolume,
+                    onCheckedChange = { settings.setNormalizeVolume(it) }
+                )
+                Spacer(Modifier.height(10.dp))
+                SettingsToggle(
+                    title = "Colour from artwork",
+                    subtitle = "Tint the app with the playing cover's colour",
+                    checked = state.dynamicAccent,
+                    onCheckedChange = { settings.setDynamicAccent(it) }
                 )
             }
         }

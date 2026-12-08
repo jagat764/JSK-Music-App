@@ -42,6 +42,9 @@ class SettingsStore(context: Context) {
         spatialOrbitSeconds = prefs.getInt(KEY_SPATIAL_ORBIT, 12),
         monoDownmix = prefs.getBoolean(KEY_MONO, false),
         volumeBoost = prefs.getInt(KEY_VOLUME_BOOST, 0),
+        dynamicAccent = prefs.getBoolean(KEY_DYNAMIC_ACCENT, true),
+        normalizeVolume = prefs.getBoolean(KEY_NORMALIZE, false),
+        skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false),
     )
 
     private fun commit(block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -86,12 +89,21 @@ class SettingsStore(context: Context) {
     /** Collapse stereo to mono (single earbud / hearing accessibility). */
     fun setMonoDownmix(enabled: Boolean) = commit { putBoolean(KEY_MONO, enabled) }
 
+    fun setDynamicAccent(enabled: Boolean) = commit { putBoolean(KEY_DYNAMIC_ACCENT, enabled) }
+
+    fun setNormalizeVolume(enabled: Boolean) = commit { putBoolean(KEY_NORMALIZE, enabled) }
+
+    fun setSkipSilence(enabled: Boolean) = commit { putBoolean(KEY_SKIP_SILENCE, enabled) }
+
     /** Extra output headroom, 0-100 percent. */
     fun setVolumeBoost(percent: Int) =
         commit { putInt(KEY_VOLUME_BOOST, percent.coerceIn(0, 100)) }
 
     private companion object {
         const val KEY_QUALITY = "quality"
+        const val KEY_DYNAMIC_ACCENT = "dynamic_accent"
+        const val KEY_NORMALIZE = "normalize_volume"
+        const val KEY_SKIP_SILENCE = "skip_silence"
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_OFFLINE = "offline"
         const val KEY_CACHE_LIMIT = "cache_limit"
@@ -124,6 +136,12 @@ data class AppSettings(
     val spatialOrbitSeconds: Int = 12,
     val monoDownmix: Boolean = false,
     val volumeBoost: Int = 0,
+    /** Tint the app with the playing cover's colour. */
+    val dynamicAccent: Boolean = true,
+    /** Even out loudness between tracks. */
+    val normalizeVolume: Boolean = false,
+    /** Jump over long silent stretches (intros, outros, gaps). */
+    val skipSilence: Boolean = false,
 )
 
 /** Stream bitrates offered by the API. */

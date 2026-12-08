@@ -68,6 +68,7 @@ import app.jskmusic.ui.components.TrackOverflow
 import app.jskmusic.ui.components.formatTime
 import app.jskmusic.ui.components.shareTrack
 import app.jskmusic.ui.theme.JskColors
+import app.jskmusic.ui.theme.LocalAccent
 import kotlinx.coroutines.delay
 
 @Composable
@@ -505,6 +506,8 @@ private fun IconAction(
     active: Boolean = false,
     large: Boolean = false
 ) {
+    // Follows the artwork's colour, like the rest of the accents on this screen.
+    val accent = LocalAccent.current
     Box(
         modifier = Modifier
             .size(if (large) 52.dp else 44.dp)
@@ -515,7 +518,7 @@ private fun IconAction(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) JskColors.Accent else JskColors.TextPrimary,
+            tint = if (active) accent else JskColors.TextPrimary,
             modifier = Modifier.size(if (large) 34.dp else 24.dp)
         )
     }

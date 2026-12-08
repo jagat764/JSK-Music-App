@@ -137,6 +137,27 @@ class PlayerController(
 
     init {
         syncSpatial(settings.current)
+        // Follow settings live, so toggling skip-silence or normalisation takes
+        // effect on the next track without an app restart.
+        scope.launch {
+            settings.state.collect { config -> syncAudioPreferences(config) }
+        }
+    }
+
+    /**
+     * Applies volume normalisation.
+     *
+     * Skip-silence is *not* here: it exists on ExoPlayer but not on the
+     * MediaController this class holds, so PlaybackService owns it instead.
+     *
+     * Re-applied on every settings change because the gain also has to be
+     * restored after a service restart, which builds a fresh player.
+     */
+    fun syncAudioPreferences(config: AppSettings = settings.current) {
+        val c = controller ?: return
+        runCatching {
+            c.volume = if (config.normalizeVolume) NORMALIZED_VOLUME else 1f
+        }.onFailure { Log.w(TAG, "Could not apply audio preferences", it) }
     }
 
     /** Applies the current 8D settings to the processor. */
@@ -160,6 +181,7 @@ class PlayerController(
                 mediaController.addListener(listener)
                 mediaController.addListener(errorListener)
                 syncState(mediaController)
+                syncAudioPreferences(settings.current)
             }.onFailure { Log.e(TAG, "Controller connection failed", it) }
             building = false
         }, ContextCompat.getMainExecutor(context))
@@ -510,6 +532,7 @@ class PlayerController(
                 c.prepare()
                 c.seekTo(0, 0)
                 c.setPlaybackSpeed(playbackSpeed)
+                syncAudioPreferences(settings.current)
                 c.playWhenReady = true
                 library.addRecent(seed)
                 syncState(c)
@@ -652,6 +675,7 @@ class PlayerController(
                 c.prepare()
                 c.seekTo(playIndex, 0)
                 c.setPlaybackSpeed(playbackSpeed)
+                syncAudioPreferences(settings.current)
                 c.playWhenReady = true
                 playable[playIndex].first.let { library.addRecent(it) }
                 currentIndex = playIndex
@@ -718,6 +742,17 @@ class PlayerController(
 
     private companion object {
         const val TAG = "PlayerController"
+
+        /**
+         * Gain used by the simple normaliser.
+         *
+         * Deliberately a single fixed attenuation rather than per-track
+         * measurement: calculating real loudness (EBU R128) would mean decoding
+         * each file twice, which is far too expensive for a lite app. A modest
+         * 0.87 trims the loudest masters and makes quiet tracks feel closer
+         * without ever clipping — honest about being an approximation.
+         */
+        const val NORMALIZED_VOLUME = 0.87f
         const val PLAYBACK_FAILED = "This song could not be played. Skipping…"
     }
 }

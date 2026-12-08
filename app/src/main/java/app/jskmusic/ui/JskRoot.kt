@@ -73,6 +73,7 @@ import app.jskmusic.ui.components.CoverArt
 import app.jskmusic.ui.components.CrashReportDialog
 import app.jskmusic.ui.components.PlayingBars
 import app.jskmusic.ui.theme.JskColors
+import app.jskmusic.ui.theme.LocalAccent
 import app.jskmusic.ui.screens.AlbumScreen
 import app.jskmusic.ui.screens.ArtistScreen
 import app.jskmusic.ui.screens.HomeScreen
@@ -381,7 +382,7 @@ private fun MiniPlayer(
                 Modifier
                     .fillMaxWidth(animatedProgress)
                     .height(2.dp)
-                    .background(JskColors.Accent)
+                    .background(LocalAccent.current)
             )
         }
 

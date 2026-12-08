@@ -245,8 +245,16 @@ class MusicApi(
         )
 
         // The API being unreachable used to leave the user with a blank home
-        // screen and no way to play anything at all.
-        if (feed.trending.isEmpty() && shelves.values.all { it.isEmpty() }) {
+        // screen and no way to play anything at all. If *trending* came back
+        // empty but shelves are fine, the page still has content — only a fully
+        // empty feed needs the fallback.
+        val anyContent = feed.trending.isNotEmpty() ||
+            feed.albums.isNotEmpty() || feed.artists.isNotEmpty() ||
+            feed.playlists.isNotEmpty() ||
+            shelves.values.any { it.isNotEmpty() } ||
+            languages.values.any { it.isNotEmpty() }
+
+        if (!anyContent) {
             val fallback = runCatching { searchSongs("hindi songs", limit = 30) }
                 .getOrDefault(emptyList())
             return@coroutineScope if (fallback.isNotEmpty()) {

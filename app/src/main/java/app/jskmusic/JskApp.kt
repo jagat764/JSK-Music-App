@@ -28,6 +28,17 @@ class AppContainer(context: Context) {
     val history: SearchHistory by lazy { SearchHistory(appContext) }
     val home: HomeStore by lazy { HomeStore(appContext, api) }
     val equalizer: EqualizerController by lazy { EqualizerController(settings) }
+
+    /**
+     * Application-lifetime scope for work that must outlive a screen — e.g. the
+     * playback service following settings changes. Cancelled implicitly when the
+     * process dies, which is exactly right.
+     */
+    val scope: kotlinx.coroutines.CoroutineScope by lazy {
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+    }
     val player: PlayerController by lazy {
         PlayerController(appContext, api, library, settings, cache, downloader, queue)
     }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,6 +75,7 @@ import app.jskmusic.data.Track
 import app.jskmusic.ui.LocalAppContainer
 import app.jskmusic.ui.components.Chip
 import app.jskmusic.ui.components.CoverArt
+import app.jskmusic.ui.components.EmptyState
 import app.jskmusic.ui.components.MediaCard
 import app.jskmusic.ui.components.Pill
 import app.jskmusic.ui.components.PlayingBars
@@ -84,6 +87,7 @@ import app.jskmusic.ui.components.TrackRow
 import app.jskmusic.ui.components.pressScale
 import app.jskmusic.ui.theme.JskColors
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onOpenAlbum: (String) -> Unit,
@@ -118,22 +122,26 @@ fun HomeScreen(
     // Pull-to-refresh state (kept simple: NestedScroll tracks the overscroll and
     // triggers a reload past a threshold).
     var pullOffset by remember { mutableStateOf(0f) }
+    // One refresh per pull gesture; reset when the user scrolls back up.
+    var armed by remember { mutableStateOf(false) }
     val pullThreshold = 180f
-    val pullRotation by animateFloatAsState(
-        targetValue = (pullOffset / pullThreshold).coerceIn(0f, 1f) * 360f,
-        label = "pullRotation"
-    )
 
     LaunchedEffect(reloadToken) {
         failed = false
         val hadContent = homeStore.hasContent
         refreshing = !hadContent
-        val ok = homeStore.refreshIfStale(
-            // Initial visit / explicit retry refresh for real; revisits reuse
-            // the feed unless it is older than 15 minutes.
-            maxAgeMillis = if (reloadToken == 0) 0L else 15 * 60 * 1000L
-        )
-        if (!ok && !hadContent) failed = true
+        // Bounded inside the store, but guarded here too: whatever happens below,
+        // `refreshing` must end up false or the screen shows a skeleton forever.
+        val ok = runCatching {
+            homeStore.refreshIfStale(
+                // Initial visit / explicit retry refresh for real; revisit s reuse
+                // the feed unless it is older than 15 minutes.
+                maxAgeMillis = if (reloadToken == 0) 0L else 15 * 60 * 1000L
+            )
+        }.getOrDefault(false)
+        // "Failed" now means "nothing to show and nothing came back". If the feed
+        // already had content, a failed refresh is not the user's problem.
+        failed = !ok && !homeStore.hasContent
         refreshing = false
     }
 
@@ -144,6 +152,11 @@ fun HomeScreen(
         player.playTracks(tracks, index)
     }
 
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { reloadToken++ },
+        modifier = Modifier.fillMaxSize()
+    ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -151,8 +164,12 @@ fun HomeScreen(
                 remember {
                     object : NestedScrollConnection {
                         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                            if (available.y < 0 && pullOffset > 0) {
-                                pullOffset = (pullOffset + available.y).coerceAtLeast(0f)
+                            if (available.y < 0) {
+                                if (pullOffset > 0) {
+                                    pullOffset = (pullOffset + available.y).coerceAtLeast(0f)
+                                }
+                                // Scrolling up ends the gesture.
+                                armed = false
                             }
                             return Offset.Zero
                         }
@@ -165,7 +182,12 @@ fun HomeScreen(
                             if (available.y > 0) {
                                 pullOffset = (pullOffset + available.y * 0.5f)
                                     .coerceAtMost(pullThreshold * 1.4f)
-                                if (pullOffset >= pullThreshold) {
+                                // Fire once per gesture. Without this, every
+                                // scroll event past the threshold started another
+                                // refresh — dozens per drag — and the page
+                                // churned instead of refreshing.
+                                if (pullOffset >= pullThreshold && !refreshing && !armed) {
+                                    armed = true
                                     pullOffset = 0f
                                     reloadToken++
                                 }
@@ -190,28 +212,6 @@ fun HomeScreen(
     ) {
         item {
             HomeHeader(greeting, onOpenSearch, onOpenSettings)
-            if (pullOffset > 0f || refreshing) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier
-                            .size(26.dp)
-                            .graphicsLayer { rotationZ = pullRotation }
-                    ) {
-                        CircularProgressIndicator(
-                            progress = { (pullOffset / pullThreshold).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxSize(),
-                            color = JskColors.Accent,
-                            strokeWidth = 2.5.dp,
-                            trackColor = JskColors.SurfaceHigh
-                        )
-                    }
-                }
-            }
         }
 
         if (loading) {
@@ -219,6 +219,28 @@ fun HomeScreen(
             return@LazyColumn
         }
         if (failed) {
+            item {
+                RetryRow {
+                    failed = false
+                    reloadToken++
+                }
+            }
+            return@LazyColumn
+        }
+        // Nothing at all and no error reported: say so instead of rendering an
+        // empty page that looks broken.
+        if (feed.offline || (!homeStore.hasContent)) {
+            item {
+                EmptyState(
+                    icon = Icons.Rounded.CloudOff,
+                    title = if (feed.offline) "You are offline" else "Nothing to show yet",
+                    message = if (feed.offline) {
+                        "Your downloads and liked songs still work."
+                    } else {
+                        "The catalogue returned no Indian songs just now. Try again."
+                    }
+                )
+            }
             item {
                 RetryRow {
                     failed = false
@@ -510,6 +532,7 @@ fun HomeScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 26.dp)
             )
         }
+    }
     }
 
     infoTrack?.let { selected ->

@@ -9,6 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.launch
 
 /**
  * Background playback with a Media3 session so the system media notification,
@@ -45,6 +46,17 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+
+        // Skip-silence only exists on ExoPlayer (not on the MediaController the
+        // UI talks to), so the service owns it and follows settings itself. A
+        // custom command across the session would be more code for the same
+        // result, and would not survive a service restart.
+        exoPlayer.skipSilenceEnabled = container.settings.current.skipSilence
+        container.scope.launch {
+            container.settings.state.collect { config ->
+                runCatching { exoPlayer.skipSilenceEnabled = config.skipSilence }
+            }
+        }
 
         // Attach DSP once the audio session exists, then keep it in sync with
         // whatever the user changes in Settings. `audioSessionId` is an
