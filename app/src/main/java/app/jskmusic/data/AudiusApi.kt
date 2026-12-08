@@ -37,8 +37,10 @@ class AudiusApi(
     }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        // Kept short on purpose: with four candidate hosts, a 30s read timeout
+        // could stall a search for two minutes.
+        .readTimeout(12, TimeUnit.SECONDS)
         // Audius stream URLs are 302 redirects to content nodes; follow them.
         .followRedirects(true)
         .retryOnConnectionFailure(true)
@@ -57,7 +59,9 @@ class AudiusApi(
     private suspend fun getJson(path: String, params: Map<String, String> = emptyMap()): String =
         withContext(Dispatchers.IO) {
             var last: Exception? = null
-            for (host in hosts) {
+            // Two hosts is enough: if the discovery host and its primary
+            // fallback are both down, Audius is down.
+            for (host in hosts.take(MAX_HOSTS_PER_CALL)) {
                 val url = host.newBuilder().apply {
                     path.trim('/').split('/').filter { it.isNotBlank() }.forEach { addPathSegment(it) }
                     addQueryParameter("app_name", APP_NAME)
@@ -143,6 +147,7 @@ class AudiusApi(
     companion object {
         private const val TAG = "AudiusApi"
         private const val APP_NAME = "JSKMusic"
+        private const val MAX_HOSTS_PER_CALL = 2
         const val DEFAULT_BASE = "https://api.audius.co"
 
         private const val USER_AGENT = "JSKMusic/1.0 (Android; +https://github.com/jagat764/JSK-Music-App)"

@@ -102,6 +102,8 @@ fun SearchScreen(
     var query by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
     var results by remember { mutableStateOf(SearchResults()) }
     var loading by remember { mutableStateOf(false) }
+    var degradedSources by remember { mutableStateOf<List<String>>(emptyList()) }
+    var emptyReason by remember { mutableStateOf("Nothing found") }
     var error by remember { mutableStateOf<String?>(null) }
     var language by rememberSaveable { mutableStateOf("All") }
     var showHistory by remember { mutableStateOf(query.isBlank()) }
@@ -120,6 +122,7 @@ fun SearchScreen(
     LaunchedEffect(query) {
         val q = query.trim()
         error = null
+        degradedSources = emptyList()
         showHistory = q.isEmpty()
         if (q.length < 2) {
             results = SearchResults()
@@ -128,26 +131,29 @@ fun SearchScreen(
         }
         loading = true
         delay(350)
-        // Query both catalogues. Audius results are merged into the song list so
-        // one search finds everything; the other tabs stay JioSaavn-only because
-        // Audius has no album/artist/playlist objects in this client.
-        val audiusHits = runCatching { container.api.audiusSearch(q) }.getOrDefault(emptyList())
-        val archiveHits = runCatching { container.api.archiveSearch(q) }.getOrDefault(emptyList())
-        val openHits = audiusHits + archiveHits
-        runCatching { container.api.searchAll(q) }
-            .onSuccess { fetched ->
-                results = fetched.copy(tracks = fetched.tracks + openHits)
-                container.history.add(q)
+        // One call that fans out to every source in parallel, each with its own
+        // deadline. Previously the sources were queried one after another, so a
+        // single slow host held the whole result hostage and the screen could sit
+        // on the spinner indefinitely.
+        val outcome = container.api.searchEverythingDetailed(q)
+
+        if (outcome.hasResults) {
+            results = outcome.results
+            degradedSources = buildList {
+                if (!outcome.catalogAnswered) add("main catalogue")
+                if (!outcome.openCatalogueAnswered) add("Audius / Archive")
+                if (!outcome.openverseAnswered) add("Openverse")
             }
-            .onFailure {
-                // JioSaavn failing should not hide Audius results that did arrive.
-                if (openHits.isNotEmpty()) {
-                    results = SearchResults(tracks = openHits)
-                    container.history.add(q)
-                } else {
-                    error = it.message ?: "Something went wrong"
-                }
+            container.history.add(q)
+        } else {
+            // Be specific: "no such song" and "the sources timed out" are
+            // different problems and deserve different messages.
+            error = if (outcome.anySourceAnswered) null else "No source answered in time."
+            emptyReason = when {
+                outcome.anySourceAnswered -> "Nothing found"
+                else -> "Sources did not answer"
             }
+        }
         loading = false
     }
 
@@ -183,6 +189,20 @@ fun SearchScreen(
                             .height(2.dp),
                         color = JskColors.Accent,
                         trackColor = JskColors.SurfaceHigh
+                    )
+                }
+            }
+
+            // Quietly say so when a source missed its deadline: silence would be
+            // indistinguishable from "that song does not exist".
+            if (degradedSources.isNotEmpty() && !loading && !showHistory) {
+                item {
+                    Text(
+                        "Slow just now: ${degradedSources.joinToString(", ")}. " +
+                            "Results may be incomplete.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JskColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -282,8 +302,13 @@ fun SearchScreen(
                 !loading && results.isEmpty -> item {
                     EmptyState(
                         icon = Icons.Rounded.SearchOff,
-                        title = "Nothing found",
-                        message = "No results for \"${query.trim()}\". Try another spelling."
+                        title = emptyReason,
+                        message = if (emptyReason == "Nothing found") {
+                            "No results for \"${query.trim()}\". Try another spelling."
+                        } else {
+                            "The open catalogues were unreachable just now. " +
+                                "Settings → Music sources reports why."
+                        }
                     )
                 }
 

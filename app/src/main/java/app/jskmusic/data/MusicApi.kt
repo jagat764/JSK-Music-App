@@ -5,6 +5,7 @@ import app.jskmusic.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,7 +33,8 @@ class MusicApi(
     private val baseUrl: String = BuildConfig.API_BASE,
     val audius: AudiusApi = AudiusApi(),
     val archive: ArchiveApi = ArchiveApi(),
-    val lyrics: LyricsApi = LyricsApi()
+    val lyrics: LyricsApi = LyricsApi(),
+    val openverse: OpenverseApi = OpenverseApi()
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -43,8 +45,8 @@ class MusicApi(
 
     private val client = OkHttpClient.Builder()
         .cache(Cache(File(cacheDir, "jsk_http"), 64L * 1024 * 1024))
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -85,6 +87,68 @@ class MusicApi(
             artists = dto.artists?.results.orEmpty().map { it.toSummary() },
             playlists = dto.playlists?.results.orEmpty().map { it.toSummary() }
         )
+    }
+
+    /**
+     * The search the UI actually calls.
+     *
+     * Every source is queried **in parallel with its own deadline**. They used to
+     * run one after another, so a slow host held up the entire result: Audius
+     * alone walks four hosts with a 30s read timeout, which is why a search
+     * sometimes spun for a minute or never finished. Now a source that misses its
+     * deadline is simply left out for this query, and the others still land.
+     */
+    suspend fun searchEverything(query: String, perSourceTimeoutMs: Long = 6_000L): SearchResults =
+        searchEverythingDetailed(query, perSourceTimeoutMs).results
+
+    /**
+     * Same search, but also says which sources answered. "Nothing found" is a
+     * very different statement from "the open catalogues timed out", and the
+     * user should not have to guess which one they are looking at.
+     */
+    suspend fun searchEverythingDetailed(
+        query: String,
+        perSourceTimeoutMs: Long = 6_000L
+    ): SearchOutcome {
+        if (query.isBlank()) return SearchOutcome()
+
+        return coroutineScope {
+            val catalog = async {
+                withTimeoutOrNull(perSourceTimeoutMs) {
+                    runCatching { searchAll(query) }.getOrNull()
+                }
+            }
+            val open = async {
+                withTimeoutOrNull(perSourceTimeoutMs) {
+                    runCatching { openCatalogueSearch(query) }.getOrDefault(emptyList())
+                }.orEmpty()
+            }
+            // Open sources resolve in one call each and are much cheaper.
+            val fast = async {
+                withTimeoutOrNull(perSourceTimeoutMs) {
+                    runCatching { openverse.search(query, limit = 20) }.getOrDefault(emptyList())
+                }.orEmpty()
+            }
+
+            val base = catalog.await()
+            val openHits = open.await()
+            val fastHits = fast.await()
+
+            val tracks = (base?.tracks.orEmpty() + openHits + fastHits).distinctBy { it.id }
+            SearchOutcome(
+                results = (base ?: SearchResults()).copy(tracks = tracks),
+                catalogAnswered = base != null,
+                openCatalogueAnswered = openHits.isNotEmpty(),
+                openverseAnswered = fastHits.isNotEmpty()
+            )
+        }
+    }
+
+    /** Audius + Archive, in parallel, each already failing soft. */
+    private suspend fun openCatalogueSearch(query: String): List<Track> = coroutineScope {
+        val audiusHits = async { audius.search(query) }
+        val archiveHits = async { archive.search(query, limit = 12) }
+        audiusHits.await() + archiveHits.await()
     }
 
     suspend fun searchSongs(query: String, page: Int = 0, limit: Int = 30): List<Track> {
@@ -326,6 +390,14 @@ class MusicApi(
 
     suspend fun archiveSearch(query: String): List<Track> = archive.search(query)
 
+    suspend fun openverseShelves(): Map<String, List<Track>> = coroutineScope {
+        OpenverseApi.SHELVES.map { (title, query) ->
+            async { title to openverse.search(query, limit = 10) }
+        }.associate { it.await() }
+    }
+
+    suspend fun openverseSearch(query: String): List<Track> = openverse.search(query, limit = 25)
+
     suspend fun song(id: String): Track? {
         val body = get("/api/songs/$id")
         return json.decodeFromString<Envelope<SongDto>>(body).data?.toTrack()
@@ -367,6 +439,11 @@ class MusicApi(
         cache.localUri(track.id)?.let { return it }
         // Audius signed URLs expire, so prefer a freshly minted one over the one
         // that travelled with the list.
+        if (track.source == MusicSource.OPENVERSE) {
+            // Openverse hands out direct CDN URLs; they are long-lived but we
+            // still prefer a fresh one when the local copy is missing.
+            return cache.localUri(track.id) ?: track.streamUrl
+        }
         if (track.source == MusicSource.ARCHIVE) {
             // Archive URLs are stable and unsigned; nothing to re-mint.
             return track.streamUrl
@@ -393,6 +470,14 @@ class MusicApi(
     /** Several playable URLs at once — cheaper than one request per track. */
     suspend fun resolveStreams(tracks: List<Track>): Map<String, String> {
         val cached = tracks.mapNotNull { t -> cache.localUri(t.id)?.let { t.id to it } }.toMap()
+
+        // Archive and Openverse URLs are static, so they need no extra lookup.
+        val directReady = tracks
+            .filter {
+                (it.source == MusicSource.ARCHIVE || it.source == MusicSource.OPENVERSE) &&
+                    !cached.containsKey(it.id) && !it.streamUrl.isNullOrBlank()
+            }
+            .associate { it.id to it.streamUrl!! }
 
         // Archive URLs are static, so they need no extra lookup at all.
         val archiveReady = tracks
@@ -448,7 +533,7 @@ class MusicApi(
         streamLock.withLock {
             fetched.forEach { (id, url) -> streamCache[id] = url }
         }
-        return known + fetched + audiusResolved + archiveReady
+        return known + fetched + audiusResolved + archiveReady + directReady
     }
 
     internal companion object {
@@ -576,6 +661,22 @@ internal object MusicApiShelfAccess {
 }
 
 class ApiException(val code: Int, message: String) : Exception(message)
+
+/**
+ * Search result plus which sources actually answered, so the empty state can be
+ * truthful about a timeout instead of implying the song does not exist.
+ */
+data class SearchOutcome(
+    val results: SearchResults = SearchResults(),
+    val catalogAnswered: Boolean = false,
+    val openCatalogueAnswered: Boolean = false,
+    val openverseAnswered: Boolean = false
+) {
+    val anySourceAnswered: Boolean get() = catalogAnswered || openCatalogueAnswered || openverseAnswered
+    val hasResults: Boolean
+        get() = results.tracks.isNotEmpty() || results.albums.isNotEmpty() ||
+            results.artists.isNotEmpty() || results.playlists.isNotEmpty()
+}
 
 /**
  * A home carousel / browsable category: a name, a one-line description and a
