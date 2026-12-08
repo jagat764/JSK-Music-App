@@ -143,6 +143,32 @@ class OpenverseAndSearchTest {
     }
 
     @Test
+    fun outcomeDistinguishesNoHitsFromNoAnswer() {
+        // "That song does not exist" and "the catalogue timed out" are different
+        // statements, and the UI must not conflate them.
+        val nothingFound = SearchOutcome(
+            results = SearchResults(),
+            catalogAnswered = true,
+            openCatalogueAnswered = true,
+            openverseAnswered = true
+        )
+        assertTrue(nothingFound.anySourceAnswered)
+        assertFalse(nothingFound.hasResults)
+
+        val everythingDown = SearchOutcome()
+        assertFalse(everythingDown.anySourceAnswered)
+        assertFalse(everythingDown.hasResults)
+
+        val partial = SearchOutcome(
+            results = SearchResults(tracks = listOf(Track(id = "openverse:x", title = "T"))),
+            catalogAnswered = false,
+            openverseAnswered = true
+        )
+        assertTrue(partial.hasResults)
+        assertTrue(partial.anySourceAnswered)
+    }
+
+    @Test
     fun searchDeadlineIsShortEnoughToFeelLikeSearch() {
         // The old code could block for minutes (4 Audius hosts x 30s). A merge
         // callback must never take that long, so keep the default honest.

@@ -98,8 +98,19 @@ class MusicApi(
      * sometimes spun for a minute or never finished. Now a source that misses its
      * deadline is simply left out for this query, and the others still land.
      */
-    suspend fun searchEverything(query: String, perSourceTimeoutMs: Long = 6_000L): SearchResults {
-        if (query.isBlank()) return SearchResults()
+    suspend fun searchEverything(query: String, perSourceTimeoutMs: Long = 6_000L): SearchResults =
+        searchEverythingDetailed(query, perSourceTimeoutMs).results
+
+    /**
+     * Same search, but also says which sources answered. "Nothing found" is a
+     * very different statement from "the open catalogues timed out", and the
+     * user should not have to guess which one they are looking at.
+     */
+    suspend fun searchEverythingDetailed(
+        query: String,
+        perSourceTimeoutMs: Long = 6_000L
+    ): SearchOutcome {
+        if (query.isBlank()) return SearchOutcome()
 
         return coroutineScope {
             val catalog = async {
@@ -119,8 +130,17 @@ class MusicApi(
                 }.orEmpty()
             }
 
-            val base = catalog.await() ?: SearchResults()
-            base.copy(tracks = (base.tracks + open.await() + fast.await()).distinctBy { it.id })
+            val base = catalog.await()
+            val openHits = open.await()
+            val fastHits = fast.await()
+
+            val tracks = (base?.tracks.orEmpty() + openHits + fastHits).distinctBy { it.id }
+            SearchOutcome(
+                results = (base ?: SearchResults()).copy(tracks = tracks),
+                catalogAnswered = base != null,
+                openCatalogueAnswered = openHits.isNotEmpty(),
+                openverseAnswered = fastHits.isNotEmpty()
+            )
         }
     }
 
@@ -641,6 +661,22 @@ internal object MusicApiShelfAccess {
 }
 
 class ApiException(val code: Int, message: String) : Exception(message)
+
+/**
+ * Search result plus which sources actually answered, so the empty state can be
+ * truthful about a timeout instead of implying the song does not exist.
+ */
+data class SearchOutcome(
+    val results: SearchResults = SearchResults(),
+    val catalogAnswered: Boolean = false,
+    val openCatalogueAnswered: Boolean = false,
+    val openverseAnswered: Boolean = false
+) {
+    val anySourceAnswered: Boolean get() = catalogAnswered || openCatalogueAnswered || openverseAnswered
+    val hasResults: Boolean
+        get() = results.tracks.isNotEmpty() || results.albums.isNotEmpty() ||
+            results.artists.isNotEmpty() || results.playlists.isNotEmpty()
+}
 
 /**
  * A home carousel / browsable category: a name, a one-line description and a
