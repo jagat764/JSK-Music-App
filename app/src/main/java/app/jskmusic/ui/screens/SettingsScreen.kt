@@ -25,8 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.BugReport
@@ -146,7 +146,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         // ------------------------------------------------------ sound
         item {
-            SettingsSection(title = "Sound", icon = Icons.Rounded.VolumeUp) {
+            SettingsSection(title = "Sound", icon = Icons.AutoMirrored.Rounded.VolumeUp) {
                 SettingsToggle(
                     title = "Skip silence",
                     subtitle = "Jump over long silent stretches in a track",
