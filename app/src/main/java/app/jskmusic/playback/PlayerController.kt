@@ -15,6 +15,8 @@ import app.jskmusic.data.LibraryStore
 import app.jskmusic.data.MusicApi
 import app.jskmusic.data.AppSettings
 import app.jskmusic.data.SettingsStore
+import app.jskmusic.data.QueueSnapshot
+import app.jskmusic.data.QueueStore
 import app.jskmusic.data.Track
 import app.jskmusic.data.TrackCache
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +41,8 @@ class PlayerController(
     private val library: LibraryStore,
     private val settings: SettingsStore,
     private val cache: TrackCache,
-    private val downloader: AudioDownloader
+    private val downloader: AudioDownloader,
+    private val queueStore: QueueStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -67,6 +70,9 @@ class PlayerController(
 
     /** Set once per failing item so a bad track is skipped, never retried. */
     @Volatile private var skippedAfterError: Boolean = false
+
+    /** Guards the one-shot queue restore at startup. */
+    @Volatile private var restored: Boolean = false
 
     private var resolveJob: Job? = null
     private var sleepJob: Job? = null
@@ -137,6 +143,10 @@ class PlayerController(
     fun syncSpatial(config: AppSettings = settings.current) {
         spatial.intensity = if (config.spatialEnabled) config.spatialIntensity / 100f else 0f
         spatial.orbitSeconds = config.spatialOrbitSeconds.toFloat().coerceIn(4f, 30f)
+        // The 1–16 depth scale is derived from the existing 0–100 strength
+        // setting, so nobody's saved preference changes meaning and no migration
+        // is needed: 100 % stays the strongest the app has ever been.
+        spatial.level = (1 + (config.spatialIntensity.coerceIn(0, 100) / 100f) * 15f).toInt()
     }
 
     fun start() {
@@ -155,7 +165,62 @@ class PlayerController(
         }, ContextCompat.getMainExecutor(context))
     }
 
+    /** Writes the current queue so it survives the process being killed. */
+    private fun persistQueue() {
+        val snapshot = _state.value
+        val tracks = queuedTracks
+        if (tracks.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                queueStore.save(
+                    QueueSnapshot(
+                        tracks = tracks,
+                        index = currentIndex.coerceAtLeast(0),
+                        positionMs = snapshot.positionMs,
+                        shuffle = snapshot.shuffle,
+                        savedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Brings back the last queue after the process was killed.
+     *
+     * Runs once per app start, and only if nothing is already playing — the
+     * service can still be alive with the queue intact, in which case restoring
+     * would fight it.
+     */
+    fun restoreQueueIfNeeded() {
+        if (restored) return
+        restored = true
+        val saved = queueStore.load() ?: return
+        if (saved.isStale(System.currentTimeMillis())) {
+            queueStore.clear()
+            return
+        }
+        if (_state.value.current != null || queuedTracks.isNotEmpty()) return
+
+        queuedTracks = saved.tracks
+        currentIndex = saved.index.coerceIn(0, saved.tracks.lastIndex)
+        _state.value = _state.value.copy(
+            current = saved.tracks[currentIndex],
+            currentIndex = currentIndex,
+            queue = saved.tracks,
+            shuffle = saved.shuffle,
+            positionMs = saved.positionMs,
+            durationMs = saved.tracks[currentIndex].durationMs,
+            isPlaying = false,
+            // Deliberately paused: resuming audio by itself after a restart is a
+            // surprise, and on Android 12+ it would also be a background-start
+            // violation.
+            isLoading = false
+        )
+    }
+
     fun release() {
+        persistQueue()
         resolveJob?.cancel()
         sleepJob?.cancel()
         controller?.removeListener(listener)
@@ -202,6 +267,7 @@ class PlayerController(
         }
         c.shuffleModeEnabled = shuffle
         prepareQueue(c, currentIndex)
+        persistQueue()
     }
 
     /**
