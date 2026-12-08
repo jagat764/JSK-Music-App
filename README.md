@@ -16,6 +16,8 @@ subscriptions, no paywalls: every feature is available to everyone.
 | --- | --- |
 | **Playback** | Play/pause, next/previous, seek, shuffle, repeat (off → all → one), sleep timer, up-next queue |
 | **Background** | Media3 `MediaSessionService` → notification, lock-screen controls, Bluetooth/headset buttons, Android Auto, audio focus, becoming-noisy handling |
+| **Queue survives** | The queue, position and shuffle state are written to disk, so being killed in the background no longer loses what you were playing. Restores **paused** — never auto-starts — and old signed stream URLs are re-resolved instead of replayed |
+| **Launcher shortcuts** | Long-press the icon for Search, Library and Studio; also works through `jskmusic://` links |
 | **Instant home** | The home feed is cached in memory and on disk, so returning from a song or album paints immediately instead of refetching; pull down to refresh |
 | **Discovery** | Trending shelf, curated mood shelves (Bollywood, Lo-Fi, Punjabi, Indie, 90s, Tamil…), popular albums, artists for you, playlists, "jump back in" recents |
 | **Search** | Debounced global search across songs, artists, albums and playlists, with browse chips |
@@ -23,7 +25,7 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Album pages** | Full track list, total runtime, play + shuffle |
 | **Library (on-device)** | Liked songs, recently played, user-created playlists (create / add / remove) — stored in a local JSON file, no server |
 | **Offline** | Songs are cached to disk as you play them; animated download button in every ⋮ menu and on every album/playlist row (ring while fetching, pop-in check when done); cache size limit + one-tap clear; Offline tab in Library |
-| **8D audio** | A real spatialiser in the audio pipeline: Haas delay plus per-ear gain sweeps the stereo image around your head. Adjustable strength and orbit speed, toggle from the player, any song's ⋮ menu, or the Studio |
+| **8D audio** | A real spatialiser in the audio pipeline with four cues: Haas delay, equal-power per-ear gain, **head-shadow filtering** (the far ear loses treble, as a real head would) and **early reflections** at 4–13 ms for a sense of walls. 1–16 depth plus orbit speed, toggle from the player, any song's ⋮ menu, or the Studio |
 | **Studio** | One screen for live sound shaping — 8D, five-band equaliser with presets, bass, mono downmix for single-earbud listening, and output gain with soft limiting |
 | **Indian music only** | One catalogue (JioSaavn) filtered to Indian material — Hindi, Punjabi, Tamil, Telugu, Bhojpuri, Kannada, Malayalam and more. Foreign tracks are dropped at the data layer, so no screen or autoplay path can leak one in |
 | **Fast, bounded search** | A single request with a hard 8-second ceiling, so the spinner can never hang indefinitely |
