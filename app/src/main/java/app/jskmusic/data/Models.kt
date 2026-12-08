@@ -1,6 +1,11 @@
 package app.jskmusic.data
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /**
  * App-level models. These are what the UI and the player work with, and they
@@ -40,16 +45,16 @@ data class Track(
  * discarded, and every liked song silently disappears. Unknown values are
  * mapped back to the one catalogue instead.
  */
-object LenientMusicSourceSerializer : kotlinx.serialization.KSerializer<MusicSource> {
-    private val delegate = kotlinx.serialization.builtins.serializer<String>()
+object LenientMusicSourceSerializer : KSerializer<MusicSource> {
+    private val delegate = String.serializer()
 
-    override val descriptor = delegate.descriptor
+    override val descriptor: SerialDescriptor = delegate.descriptor
 
-    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: MusicSource) {
+    override fun serialize(encoder: Encoder, value: MusicSource) {
         encoder.encodeString(value.name)
     }
 
-    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): MusicSource {
+    override fun deserialize(decoder: Decoder): MusicSource {
         val raw = decoder.decodeString()
         return MusicSource.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
             ?: MusicSource.JIOSAAVN
