@@ -3,6 +3,9 @@ package app.jskmusic.ui
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.IconButton
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -33,7 +36,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -79,9 +81,6 @@ import app.jskmusic.ui.screens.RemotePlaylistScreen
 import app.jskmusic.ui.screens.SearchScreen
 import app.jskmusic.ui.screens.SettingsScreen
 import app.jskmusic.ui.screens.UserPlaylistScreen
-import app.jskmusic.ui.screens.ArchiveScreen
-import app.jskmusic.ui.screens.OpenverseScreen
-import app.jskmusic.ui.screens.AudiusScreen
 import app.jskmusic.ui.screens.CategoryScreen
 import app.jskmusic.ui.screens.StudioScreen
 import app.jskmusic.ui.screens.NowPlayingScreen
@@ -147,10 +146,7 @@ private fun JskRootContent(container: AppContainer) {
                             onOpenPlayer = { navController.navigate(Routes.PLAYER) },
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                             onOpenCategory = { navController.navigate(Routes.category(it)) },
-                            onOpenStudio = { navController.navigate(Routes.STUDIO) },
-                            onOpenAudius = { navController.navigate(Routes.AUDIUS) },
-                            onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
-                            onOpenOpenverse = { navController.navigate(Routes.OPENVERSE) }
+                            onOpenStudio = { navController.navigate(Routes.STUDIO) }
                         )
                     }
                     composable(
@@ -220,15 +216,6 @@ private fun JskRootContent(container: AppContainer) {
                     }
                     composable(Routes.STUDIO) {
                         StudioScreen(onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.AUDIUS) {
-                        AudiusScreen(onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.ARCHIVE) {
-                        ArchiveScreen(onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.OPENVERSE) {
-                        OpenverseScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SETTINGS) {
                         SettingsScreen(onBack = { navController.popBackStack() })
@@ -342,82 +329,87 @@ private fun MiniPlayer(
     onToggle: () -> Unit,
     onNext: () -> Unit
 ) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(400),
+        label = "miniProgress"
+    )
+
+    // Rounded card, floating above the bar rather than glued to it: the docked
+    // strip looked like part of the navigation bar and was easy to miss.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
+            .shadow(14.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(JskColors.SurfaceHigh)
             .clickable(onClick = onOpen)
     ) {
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
+        // A hairline of progress along the top edge, inside the corner radius.
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .height(2.dp),
-            color = JskColors.TextPrimary,
-            trackColor = Color.Transparent
-        )
+                .height(2.dp)
+                .background(JskColors.TextPrimary.copy(alpha = 0.08f))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .height(2.dp)
+                    .background(JskColors.Accent)
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CoverArt(url = track.imageUrl, size = 40.dp, corner = 6.dp)
-            Spacer(Modifier.width(10.dp))
+            CoverArt(url = track.imageUrl, size = 42.dp, corner = 10.dp)
+            Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = JskColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.artists.ifBlank { "Unknown artist" },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = JskColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            PlayingBars(
+                isPlaying = isPlaying,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            IconButton(
+                onClick = onToggle,
+                modifier = Modifier.size(38.dp)
             ) {
-                PlayingBars(
-                    isPlaying = isPlaying,
-                    modifier = Modifier.padding(end = 2.dp)
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = JskColors.TextPrimary,
+                    modifier = Modifier.size(24.dp)
                 )
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onToggle),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = JskColors.TextPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onNext),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Next",
-                        tint = JskColors.TextPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+            }
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "Next",
+                    tint = JskColors.TextPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }

@@ -25,8 +25,8 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Offline** | Songs are cached to disk as you play them; animated download button in every ⋮ menu and on every album/playlist row (ring while fetching, pop-in check when done); cache size limit + one-tap clear; Offline tab in Library |
 | **8D audio** | A real spatialiser in the audio pipeline: Haas delay plus per-ear gain sweeps the stereo image around your head. Adjustable strength and orbit speed, toggle from the player, any song's ⋮ menu, or the Studio |
 | **Studio** | One screen for live sound shaping — 8D, five-band equaliser with presets, bass, mono downmix for single-earbud listening, and output gain with soft limiting |
-| **Four catalogues** | JioSaavn for the mainstream Indian catalogue, **Audius** for a genuinely open, artist-uploaded one, **Internet Archive** for public-domain and historic recordings, and **Openverse** for Creative Commons audio. All four are public and key-free, so they are legitimate sources rather than mirrors |
-| **Fast, bounded search** | Every source is queried in parallel with its own deadline (6s). A slow host can no longer hold the whole search hostage, and the empty state says whether nothing matched or a source simply did not answer |
+| **Indian music only** | One catalogue (JioSaavn) filtered to Indian material — Hindi, Punjabi, Tamil, Telugu, Bhojpuri, Kannada, Malayalam and more. Foreign tracks are dropped at the data layer, so no screen or autoplay path can leak one in |
+| **Fast, bounded search** | A single request with a hard 8-second ceiling, so the spinner can never hang indefinitely |
 | **Lyrics** | Time-synced lyrics from [LRCLIB](https://lrclib.net) in the player: the current line highlights and follows the song, or the text is plain and scrollable when the database has no timings |
 | **Equalizer** | Real 5-band Android equalizer with 8 presets, bass boost and per-band sliders (Settings) |
 | **Autoplay radio** | Endless playback: similar songs are queued automatically when the queue runs out, plus a manual "Start song radio" per track |
@@ -40,10 +40,7 @@ subscriptions, no paywalls: every feature is available to everyone.
 
 | Source | Catalogue | Access |
 | --- | --- | --- |
-| JioSaavn (via [saavnx](https://saavnx.vercel.app/docs)) | Mainstream Indian and international music | Public GET endpoints, no account |
-| [Audius](https://audius.co) | Artist-uploaded, independent and electronic music | Official public API (`api.audius.co/v1`), no key, no login |
-| [Internet Archive](https://archive.org) | Concerts, jazz, classical, 78rpm and radio archives | Open `advancedsearch.php` + `/metadata`, no key. Only items that are out of copyright or openly licensed are surfaced, and stream-only items are skipped |
-| [Openverse](https://api.openverse.org) | Creative Commons and public-domain music (Jamendo, Freesound…) | One keyless `GET /v1/audio/` returns playable URLs, artwork and licence attribution |
+| JioSaavn (via [saavnx](https://saavnx.vercel.app/docs)) | Indian music: Bollywood, Punjabi, Tamil, Telugu, Bhojpuri and more | Public GET endpoints, no account |
 | [LRCLIB](https://lrclib.net) | Lyrics (plain and time-synced) | Open `/api/search` and `/api/get`, no key, no login |
 
 Track ids are namespaced (`audius:<id>`) so the two catalogues can never collide in your library,
@@ -53,8 +50,7 @@ results still appear in search when JioSaavn fails, and vice versa.
 ### Checking the sources
 
 **Settings → Music sources → Check API connections** runs a real request against
-Openverse, the Archive, Audius and LRCLIB and reports what each one actually
-said: reachable with a count, rejected, moved, rate limited, DNS failure, timeout
+the catalogue and LRCLIB and reports what each one actually said: reachable with a count, rejected, moved, rate limited, DNS failure, timeout
 or TLS interception. If a catalogue looks empty, that check names the cause
 instead of leaving it to guesswork.
 

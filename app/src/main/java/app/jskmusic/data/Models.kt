@@ -1,6 +1,11 @@
 package app.jskmusic.data
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /**
  * App-level models. These are what the UI and the player work with, and they
@@ -24,33 +29,43 @@ data class Track(
     /** Canonical page on the source service, used for sharing. */
     val shareUrl: String? = null,
     /** Which catalogue this came from; ids are namespaced by it. */
-    val source: MusicSource = MusicSource.JIOSAAVN,
-    /**
-     * Attribution / licence line for openly licensed sources (Openverse, Archive).
-     * CC content requires credit, so this travels with the track.
-     */
-    val licence: String? = null
+    val source: MusicSource = MusicSource.JIOSAAVN
 ) {
     val durationMs: Long get() = durationSec * 1000L
-
-    val isAudius: Boolean get() = source == MusicSource.AUDIUS
-    val isArchive: Boolean get() = source == MusicSource.ARCHIVE
-    val isOpenverse: Boolean get() = source == MusicSource.OPENVERSE
 }
 
 /**
- * Catalogues the app can stream from. JioSaavn carries the mainstream Indian
- * catalogue; Audius is a genuinely open, artist-uploaded catalogue with its own
- * free public API. Ids are namespaced (`audius:<id>`) so the two can never
- * collide in the library, cache or queue.
+ * Where a track came from. There is exactly one catalogue now: the JioSaavn
+ * service the app was built on. The type is kept (instead of being deleted) so
+ * ids stay namespaced and old libraries keep resolving.
+ *
+ * [LenientMusicSourceSerializer] matters for existing users: a library or
+ * offline index written while other catalogues existed contains values like
+ * `"AUDIUS"`. Without this, decoding that file throws, the whole snapshot is
+ * discarded, and every liked song silently disappears. Unknown values are
+ * mapped back to the one catalogue instead.
  */
-@Serializable
-enum class MusicSource(val label: String) {
-    JIOSAAVN("JioSaavn"),
-    AUDIUS("Audius"),
-    ARCHIVE("Internet Archive"),
-    OPENVERSE("Openverse")
+object LenientMusicSourceSerializer : KSerializer<MusicSource> {
+    private val delegate = String.serializer()
+
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun serialize(encoder: Encoder, value: MusicSource) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): MusicSource {
+        val raw = decoder.decodeString()
+        return MusicSource.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            ?: MusicSource.JIOSAAVN
+    }
 }
+
+@Serializable(with = LenientMusicSourceSerializer::class)
+enum class MusicSource(val label: String) {
+    JIOSAAVN("JioSaavn")
+}
+
 
 @Serializable
 data class AlbumSummary(

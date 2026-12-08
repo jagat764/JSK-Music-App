@@ -10,11 +10,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * A one-tap check of every external source the app uses.
  *
- * "The new APIs don't work" is impossible to act on from a screenshot: the
- * difference between *this network blocks archive.org*, *that host is down* and
- * *the app is parsing the response wrong* is invisible from the UI. This runs a
- * real request against each source and reports the actual outcome — including
- * the exception message — so a problem can be named instead of guessed at.
+ * "It doesn't work" is impossible to act on from a screenshot: the difference
+ * between *this network blocks the host*, *the service is down* and *the app is
+ * parsing the response wrong* is invisible from the UI. This runs a real
+ * request against each service and reports the actual outcome — including the
+ * exception message — so a problem can be named instead of guessed at.
  */
 class SourceHealth(private val api: MusicApi) {
 
@@ -30,9 +30,7 @@ class SourceHealth(private val api: MusicApi) {
         coroutineScope {
             // Explicitly suspend: the probes are all network calls.
             val checks: List<Pair<String, suspend () -> Int>> = listOf(
-                "Openverse" to { api.openverse.probe() },
-                "Internet Archive" to { api.archive.probe() },
-                "Audius" to { api.audius.probe() },
+                "Music catalogue" to { api.probe() },
                 "LRCLIB (lyrics)" to { api.lyrics.probe() }
             )
             checks.map { (name, block) ->

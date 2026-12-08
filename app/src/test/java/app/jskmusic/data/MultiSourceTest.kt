@@ -1,63 +1,50 @@
 package app.jskmusic.data
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Guards the two-catalogue model.
+ * Guards the single-catalogue model and, importantly, backwards compatibility.
  *
- * The risk with a second source is id collisions: an Audius id is a short
- * alphanumeric string, and JioSaavn ids are similar. If they ever mixed, the
- * library, the offline cache and the queue would confuse two different songs.
+ * This app has already shipped library files and offline caches written when
+ * tracks could come from other catalogues. Removing those catalogues must not
+ * make an existing library unreadable — a user's liked songs are not refetchable.
  */
 class MultiSourceTest {
 
-    @Test
-    fun audiusIdsAreNamespaced() {
-        val id = "audius:YmJWK"
-        assertTrue(id.startsWith("audius:"))
-        assertEquals("YmJWK", id.removePrefix("audius:"))
-    }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
     @Test
     fun defaultSourceIsJiosaavn() {
         val track = Track(id = "rjkrTnma", title = "Kesariya")
         assertEquals(MusicSource.JIOSAAVN, track.source)
-        assertFalse(track.isAudius)
-    }
-
-    @Test
-    fun audiusTracksAreIdentifiable() {
-        val track = Track(id = "audius:YmJWK", title = "lofi mix", source = MusicSource.AUDIUS)
-        assertTrue(track.isAudius)
     }
 
     @Test
     fun oldLibraryFilesStillLoad() {
-        // Tracks saved before the second source existed have no `source` field;
-        // the serializable default must keep them valid so nobody's liked songs
-        // disappear after the upgrade.
-        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-        val decoded = json.decodeFromString<Track>(
-            """{"id":"rjkrTnma","title":"Kesariya","artists":"Arijit Singh"}"""
-        )
-        assertEquals("Kesariya", decoded.title)
+        // Tracks saved before the `source` field existed.
+        val legacy = """{"id":"rjkrTnma","title":"Kesariya","artists":"Arijit Singh"}"""
+        val decoded = json.decodeFromString<Track>(legacy)
         assertEquals(MusicSource.JIOSAAVN, decoded.source)
+        assertEquals("Kesariya", decoded.title)
     }
 
     @Test
-    fun sourceLabelsAreHumanReadable() {
-        assertEquals("Audius", MusicSource.AUDIUS.label)
+    fun tracksFromRemovedCataloguesStillDeserialize() {
+        // A library written while Audius was present contains "source":"AUDIUS".
+        // The enum no longer has that value, so the *whole file* would fail to
+        // parse and the user would silently lose everything. Keep such rows
+        // loading by mapping unknown sources back to the single catalogue.
+        val legacy = """{"id":"audius:YmJWK","title":"lofi mix","source":"AUDIUS"}"""
+        val decoded = json.decodeFromString<Track>(legacy)
+        assertEquals("losing a liked song is worse than a wrong label", MusicSource.JIOSAAVN, decoded.source)
+        assertEquals("lofi mix", decoded.title)
+    }
+
+    @Test
+    fun onlyOneCatalogueExists() {
+        assertEquals(1, MusicSource.entries.size)
         assertEquals("JioSaavn", MusicSource.JIOSAAVN.label)
-    }
-
-    @Test
-    fun namespacingPreventsCollisions() {
-        // Same raw id, different catalogue: must stay distinct keys.
-        val jio = Track(id = "abc123", title = "A")
-        val audius = Track(id = "audius:abc123", title = "B", source = MusicSource.AUDIUS)
-        assertTrue(jio.id != audius.id)
     }
 }

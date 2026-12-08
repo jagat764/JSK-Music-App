@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -172,11 +171,6 @@ fun TrackInfoSheet(
                 )
             }
             InfoRow(Icons.Rounded.GraphicEq, "Duration", formatDuration(track.durationSec))
-            // Open licences require credit, so it is shown where the rest of the
-            // track's provenance lives.
-            if (!track.licence.isNullOrBlank()) {
-                InfoRow(Icons.Rounded.VerifiedUser, "Licence", track.licence.orEmpty())
-            }
             InfoRow(
                 if (isCached) Icons.Rounded.CloudDone else Icons.Rounded.Download,
                 "Offline",
