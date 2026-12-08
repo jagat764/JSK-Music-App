@@ -24,98 +24,20 @@ data class Track(
     /** Canonical page on the source service, used for sharing. */
     val shareUrl: String? = null,
     /** Which catalogue this came from; ids are namespaced by it. */
-    val source: MusicSource = MusicSource.JIOSAAVN,
-    /**
-     * Attribution / licence line for openly licensed sources (Openverse, Archive).
-     * CC content requires credit, so this travels with the track.
-     */
-    val licence: String? = null
+    val source: MusicSource = MusicSource.JIOSAAVN
 ) {
     val durationMs: Long get() = durationSec * 1000L
-
-    val isAudius: Boolean get() = source == MusicSource.AUDIUS
-    val isArchive: Boolean get() = source == MusicSource.ARCHIVE
-    val isOpenverse: Boolean get() = source == MusicSource.OPENVERSE
 }
 
 /**
- * Catalogues the app can stream from. JioSaavn carries the mainstream Indian
- * catalogue; Audius is a genuinely open, artist-uploaded catalogue with its own
- * free public API. Ids are namespaced (`audius:<id>`) so the two can never
- * collide in the library, cache or queue.
+ * Where a track came from. There is exactly one catalogue now: the JioSaavn
+ * service the app was built on. The type is kept (instead of being deleted) so
+ * ids stay namespaced and old libraries keep resolving.
  */
-@Serializable
 enum class MusicSource(val label: String) {
-    JIOSAAVN("JioSaavn"),
-    AUDIUS("Audius"),
-    ARCHIVE("Internet Archive"),
-    OPENVERSE("Openverse")
+    JIOSAAVN("JioSaavn")
 }
 
-@Serializable
-data class AlbumSummary(
-    val id: String,
-    val title: String,
-    val subtitle: String = "",
-    val imageUrl: String? = null,
-    val year: String? = null
-)
-
-@Serializable
-data class PlaylistSummary(
-    val id: String,
-    val title: String,
-    val subtitle: String = "",
-    val imageUrl: String? = null
-)
-
-@Serializable
-data class ArtistSummary(
-    val id: String,
-    val title: String,
-    val subtitle: String = "",
-    val imageUrl: String? = null
-)
-
-data class AlbumDetail(
-    val id: String,
-    val title: String,
-    val subtitle: String = "",
-    val imageUrl: String? = null,
-    val year: String? = null,
-    val trackCount: Int = 0,
-    val tracks: List<Track> = emptyList()
-)
-
-data class PlaylistDetail(
-    val id: String,
-    val title: String,
-    val subtitle: String = "",
-    val imageUrl: String? = null,
-    val trackCount: Int = 0,
-    val tracks: List<Track> = emptyList()
-)
-
-data class ArtistDetail(
-    val id: String,
-    val name: String,
-    val imageUrl: String? = null,
-    val followers: Long = 0,
-    val verified: Boolean = false,
-    val bio: String = "",
-    val topTracks: List<Track> = emptyList()
-)
-
-data class SearchResults(
-    val top: List<ArtistSummary> = emptyList(),
-    val tracks: List<Track> = emptyList(),
-    val albums: List<AlbumSummary> = emptyList(),
-    val artists: List<ArtistSummary> = emptyList(),
-    val playlists: List<PlaylistSummary> = emptyList()
-) {
-    val isEmpty: Boolean
-        get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
-}
 
 @Serializable
 data class UserPlaylist(

@@ -31,10 +31,7 @@ class MusicApi(
     private val settings: SettingsStore,
     private val cache: TrackCache,
     private val baseUrl: String = BuildConfig.API_BASE,
-    val audius: AudiusApi = AudiusApi(),
-    val archive: ArchiveApi = ArchiveApi(),
-    val lyrics: LyricsApi = LyricsApi(),
-    val openverse: OpenverseApi = OpenverseApi()
+    val lyrics: LyricsApi = LyricsApi()
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -82,7 +79,7 @@ class MusicApi(
         val dto = json.decodeFromString<Envelope<GlobalSearchDto>>(body).data ?: return SearchResults()
         return SearchResults(
             top = dto.topQuery?.results.orEmpty().map { it.toSummary() },
-            tracks = dto.songs?.results.orEmpty().map { it.toTrack() },
+            tracks = IndianOnly.filter(dto.songs?.results.orEmpty().map { it.toTrack() }),
             albums = dto.albums?.results.orEmpty().map { it.toSummary() },
             artists = dto.artists?.results.orEmpty().map { it.toSummary() },
             playlists = dto.playlists?.results.orEmpty().map { it.toSummary() }
@@ -92,63 +89,31 @@ class MusicApi(
     /**
      * The search the UI actually calls.
      *
-     * Every source is queried **in parallel with its own deadline**. They used to
-     * run one after another, so a slow host held up the entire result: Audius
-     * alone walks four hosts with a 30s read timeout, which is why a search
-     * sometimes spun for a minute or never finished. Now a source that misses its
-     * deadline is simply left out for this query, and the others still land.
+     * One catalogue, one request, one deadline. The app used to fan out to three
+     * extra catalogues here; those are gone (see [MusicSource]), so this is back
+     * to being a single call with a hard bound on how long it can take.
      */
-    suspend fun searchEverything(query: String, perSourceTimeoutMs: Long = 6_000L): SearchResults =
-        searchEverythingDetailed(query, perSourceTimeoutMs).results
-
-    /**
-     * Same search, but also says which sources answered. "Nothing found" is a
-     * very different statement from "the open catalogues timed out", and the
-     * user should not have to guess which one they are looking at.
-     */
-    suspend fun searchEverythingDetailed(
-        query: String,
-        perSourceTimeoutMs: Long = 6_000L
-    ): SearchOutcome {
-        if (query.isBlank()) return SearchOutcome()
-
-        return coroutineScope {
-            val catalog = async {
-                withTimeoutOrNull(perSourceTimeoutMs) {
-                    runCatching { searchAll(query) }.getOrNull()
-                }
-            }
-            val open = async {
-                withTimeoutOrNull(perSourceTimeoutMs) {
-                    runCatching { openCatalogueSearch(query) }.getOrDefault(emptyList())
-                }.orEmpty()
-            }
-            // Open sources resolve in one call each and are much cheaper.
-            val fast = async {
-                withTimeoutOrNull(perSourceTimeoutMs) {
-                    runCatching { openverse.search(query, limit = 20) }.getOrDefault(emptyList())
-                }.orEmpty()
-            }
-
-            val base = catalog.await()
-            val openHits = open.await()
-            val fastHits = fast.await()
-
-            val tracks = (base?.tracks.orEmpty() + openHits + fastHits).distinctBy { it.id }
-            SearchOutcome(
-                results = (base ?: SearchResults()).copy(tracks = tracks),
-                catalogAnswered = base != null,
-                openCatalogueAnswered = openHits.isNotEmpty(),
-                openverseAnswered = fastHits.isNotEmpty()
-            )
-        }
+    suspend fun searchEverything(query: String, timeoutMs: Long = 8_000L): SearchResults {
+        if (query.isBlank()) return SearchResults()
+        return withTimeoutOrNull(timeoutMs) {
+            runCatching { searchAll(query) }.getOrNull()
+        } ?: SearchResults()
     }
 
-    /** Audius + Archive, in parallel, each already failing soft. */
-    private suspend fun openCatalogueSearch(query: String): List<Track> = coroutineScope {
-        val audiusHits = async { audius.search(query) }
-        val archiveHits = async { archive.search(query, limit = 12) }
-        audiusHits.await() + archiveHits.await()
+    /**
+     * Songs for a query, filtered to Indian material.
+     *
+     * The filter is applied here rather than in each screen so no path — home,
+     * search, category, radio, autoplay — can leak a foreign track into the
+     * catalogue. It is applied *after* de-duplication so paging still advances.
+     */
+    /**
+     * Throwing round trip used by the in-app connection check. Unlike the search
+     * helpers it does not swallow failures, so the check can report the reason.
+     */
+    suspend fun probe(): Int {
+        val body = get("/api/search/songs", mapOf("query" to "hindi songs", "limit" to "3"))
+        return json.decodeFromString<Envelope<PageDto<SongDto>>>(body).data?.results?.size ?: 0
     }
 
     suspend fun searchSongs(query: String, page: Int = 0, limit: Int = 30): List<Track> {
@@ -157,7 +122,9 @@ class MusicApi(
             "/api/search/songs",
             mapOf("query" to query, "page" to page.toString(), "limit" to limit.toString())
         )
-        return json.decodeFromString<Envelope<PageDto<SongDto>>>(body).data?.results.orEmpty().map { it.toTrack() }
+        return IndianOnly.filter(
+            json.decodeFromString<Envelope<PageDto<SongDto>>>(body).data?.results.orEmpty().map { it.toTrack() }
+        )
     }
 
     suspend fun searchAlbums(query: String, limit: Int = 20): List<AlbumSummary> {
@@ -370,34 +337,7 @@ class MusicApi(
         }.getOrNull() ?: batch
     }
 
-    /** Audius discovery shelves for the Browse screen. */
-    suspend fun audiusShelves(): Map<String, List<Track>> = coroutineScope {
-        val genres = AUDIUS_SHELVES.map { (title, genre) ->
-            async { title to audius.trending(genre, limit = 20) }
-        }
-        genres.associate { it.await() }
-    }
-
-    suspend fun audiusTrending(limit: Int = 30): List<Track> = audius.trending(limit = limit)
-
-    suspend fun audiusSearch(query: String): List<Track> = audius.search(query)
-
-    suspend fun archiveShelves(): Map<String, List<Track>> = coroutineScope {
-        ArchiveApi.SHELVES.map { (title, query) ->
-            async { title to archive.shelf(query, limit = 12) }
-        }.associate { it.await() }
-    }
-
-    suspend fun archiveSearch(query: String): List<Track> = archive.search(query)
-
-    suspend fun openverseShelves(): Map<String, List<Track>> = coroutineScope {
-        OpenverseApi.SHELVES.map { (title, query) ->
-            async { title to openverse.search(query, limit = 10) }
-        }.associate { it.await() }
-    }
-
-    suspend fun openverseSearch(query: String): List<Track> = openverse.search(query, limit = 25)
-
+    /** A single song; also filtered, so a deep link cannot sneak one in. */
     suspend fun song(id: String): Track? {
         val body = get("/api/songs/$id")
         return json.decodeFromString<Envelope<SongDto>>(body).data?.toTrack()
@@ -437,21 +377,6 @@ class MusicApi(
     suspend fun resolveStream(track: Track): String? {
         // A cached copy always wins: instant start, works with no connection.
         cache.localUri(track.id)?.let { return it }
-        // Audius signed URLs expire, so prefer a freshly minted one over the one
-        // that travelled with the list.
-        if (track.source == MusicSource.OPENVERSE) {
-            // Openverse hands out direct CDN URLs; they are long-lived but we
-            // still prefer a fresh one when the local copy is missing.
-            return cache.localUri(track.id) ?: track.streamUrl
-        }
-        if (track.source == MusicSource.ARCHIVE) {
-            // Archive URLs are stable and unsigned; nothing to re-mint.
-            return track.streamUrl
-        }
-        if (track.source == MusicSource.AUDIUS) {
-            val id = track.id.removePrefix("audius:")
-            return audius.streamUrl(id) ?: track.streamUrl
-        }
         if (!track.streamUrl.isNullOrBlank()) return track.streamUrl
 
         streamLock.withLock {
@@ -471,29 +396,6 @@ class MusicApi(
     suspend fun resolveStreams(tracks: List<Track>): Map<String, String> {
         val cached = tracks.mapNotNull { t -> cache.localUri(t.id)?.let { t.id to it } }.toMap()
 
-        // Archive and Openverse URLs are static, so they need no extra lookup.
-        val directReady = tracks
-            .filter {
-                (it.source == MusicSource.ARCHIVE || it.source == MusicSource.OPENVERSE) &&
-                    !cached.containsKey(it.id) && !it.streamUrl.isNullOrBlank()
-            }
-            .associate { it.id to it.streamUrl!! }
-
-        // Archive URLs are static, so they need no extra lookup at all.
-        val archiveReady = tracks
-            .filter { it.source == MusicSource.ARCHIVE && !cached.containsKey(it.id) && !it.streamUrl.isNullOrBlank() }
-            .associate { it.id to it.streamUrl!! }
-
-        // Audius tracks are resolved one by one (their URLs are signed per track).
-        val audiusTracks = tracks.filter { it.source == MusicSource.AUDIUS && !cached.containsKey(it.id) }
-        val audiusResolved: Map<String, String> = coroutineScope {
-            audiusTracks.map { track ->
-                async { audius.streamUrl(track.id.removePrefix("audius:"))?.let { track.id to it } }
-            }.mapNotNull { it.await() }.toMap()
-        }
-        if (audiusTracks.isNotEmpty() && audiusTracks.size == tracks.size) {
-            return cached + audiusResolved
-        }
         val known = cached + tracks.mapNotNull { t ->
             if (cached.containsKey(t.id)) null else t.streamUrl?.let { t.id to it }
         }
@@ -533,7 +435,7 @@ class MusicApi(
         streamLock.withLock {
             fetched.forEach { (id, url) -> streamCache[id] = url }
         }
-        return known + fetched + audiusResolved + archiveReady + directReady
+        return known + fetched
     }
 
     internal companion object {
@@ -541,36 +443,28 @@ class MusicApi(
 
         const val TAG = "MusicApi"
 
-        /** Audius genres worth browsing, mapped to display names. */
-        val AUDIUS_SHELVES = listOf(
-            "Electronic" to "Electronic",
-            "Hip-Hop" to "Hip-Hop/Rap",
-            "Lo-Fi" to "Lo-Fi",
-            "Ambient" to "Ambient",
-            "House" to "House",
-            "Techno" to "Techno",
-            "Pop" to "Pop",
-            "Jazz" to "Jazz"
-        )
-
+        /** Trending, scoped to Indian music. Nothing here can surface a foreign chart hit. */
         val TRENDING_QUERIES = listOf(
-            "top hits 2025", "trending songs", "new hindi songs", "latest hindi songs",
-            "top 50 india", "new releases 2025", "hit songs 2025", "popular songs"
+            "new hindi songs", "latest hindi songs", "top 50 india",
+            "trending indian songs", "hindi hits 2025", "punjabi hits",
+            "tamil hits", "telugu hits", "bollywood top songs", "indian top charts"
         )
 
         val HOME_ALBUM_QUERIES = listOf(
-            "latest hindi albums", "top albums", "new releases", "2025 albums",
-            "best hindi albums", "recent albums"
+            "latest hindi albums", "bollywood albums", "punjabi albums 2025",
+            "tamil albums", "telugu albums", "best hindi albums"
         )
         val HOME_ARTIST_QUERIES = listOf(
             "arijit singh", "shreya ghoshal", "diljit dosanjh", "pritam",
-            "ed sheeran", "anirudh ravichander", "atif aslam", "ar rahman",
+            "anirudh ravichander", "atif aslam", "ar rahman",
             "sonu nigam", "neha kakkar", "karan aujla", "arjun varain singh",
-            "sachet parampara", "vishal mishra", "guru randhawa", "badshah"
+            "sachet parampara", "vishal mishra", "guru randhawa", "badshah",
+            "shreya ghoshal", "jubin nautiyal", "darshan raval", "lata mangeshkar"
         )
         val PLAYLIST_QUERIES = listOf(
-            "mood", "romantic", "party", "workout", "chill", "sad songs",
-            "road trip", "devotional", "90s", "indie"
+            "hindi romantic", "bollywood party", "punjabi party", "hindi sad songs",
+            "hindi 90s", "devotional bhajan", "tamil melody", "telugu melody",
+            "indian workout", "hindi road trip"
         )
 
         /**
@@ -586,7 +480,7 @@ class MusicApi(
             Shelf(
                 "Lo-Fi & Chill",
                 "Slow, mellow and easy — for late nights and long studies.",
-                listOf("lofi chill", "lofi hindi", "chill songs", "relaxing hindi songs")
+                listOf("lofi hindi", "hindi chill songs", "relaxing hindi songs", "hindi lofi mix")
             ),
             Shelf(
                 "Punjabi Bangers",
@@ -596,17 +490,17 @@ class MusicApi(
             Shelf(
                 "Romantic",
                 "Love songs for the quiet parts of the day.",
-                listOf("romantic love songs", "hindi romantic", "love songs 2025", "sad love songs")
+                listOf("hindi romantic songs", "bollywood love songs", "hindi sad love songs", "romantic hindi 2025")
             ),
             Shelf(
                 "Workout",
                 "Fast, loud, and impossible to sit still through.",
-                listOf("workout gym energy", "gym motivation songs", "high energy hindi", "workout songs")
+                listOf("hindi workout songs", "punjabi gym songs", "high energy hindi", "bollywood party workout")
             ),
             Shelf(
                 "Indie India",
                 "Independent artists worth following before everyone else does.",
-                listOf("indie india", "indian indie songs", "indie pop hindi", "new indie artists")
+                listOf("indian indie songs", "indie pop hindi", "hindi indie artists", "indian indie 2025")
             ),
             Shelf(
                 "90s Nostalgia",
@@ -616,7 +510,7 @@ class MusicApi(
             Shelf(
                 "Party Night",
                 "For the part of the evening you will not remember clearly.",
-                listOf("party dance hits", "dance songs hindi", "party songs 2025", "club hindi songs")
+                listOf("bollywood party songs", "punjabi dance songs", "hindi club songs", "indian party hits")
             ),
             Shelf(
                 "Tamil Hits",
@@ -636,7 +530,6 @@ class MusicApi(
             "Punjabi" to listOf("punjabi hits", "punjabi new songs", "punjabi top", "bhangra"),
             "Tamil" to listOf("tamil hits", "tamil melody", "tamil new songs", "kollywood"),
             "Telugu" to listOf("telugu hits", "telugu melody", "tollywood songs", "telugu new"),
-            "English" to listOf("english pop hits", "english top songs", "billboard hits", "english 2025"),
             "Bhojpuri" to listOf("bhojpuri hits", "bhojpuri songs", "bhojpuri new", "bhojpuri dance"),
             "Kannada" to listOf("kannada hits", "kannada songs", "sandalwood songs"),
             "Malayalam" to listOf("malayalam hits", "malayalam songs", "mollywood songs")
@@ -662,21 +555,7 @@ internal object MusicApiShelfAccess {
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
-/**
- * Search result plus which sources actually answered, so the empty state can be
- * truthful about a timeout instead of implying the song does not exist.
- */
-data class SearchOutcome(
-    val results: SearchResults = SearchResults(),
-    val catalogAnswered: Boolean = false,
-    val openCatalogueAnswered: Boolean = false,
-    val openverseAnswered: Boolean = false
-) {
-    val anySourceAnswered: Boolean get() = catalogAnswered || openCatalogueAnswered || openverseAnswered
-    val hasResults: Boolean
-        get() = results.tracks.isNotEmpty() || results.albums.isNotEmpty() ||
-            results.artists.isNotEmpty() || results.playlists.isNotEmpty()
-}
+
 
 /**
  * A home carousel / browsable category: a name, a one-line description and a

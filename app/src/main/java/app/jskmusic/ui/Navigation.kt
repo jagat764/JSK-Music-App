@@ -25,9 +25,6 @@ object Routes {
     const val USER_PLAYLIST = "user-playlist/{id}"
     const val CATEGORY = "category/{title}"
     const val STUDIO = "studio"
-    const val AUDIUS = "audius"
-    const val ARCHIVE = "archive"
-    const val OPENVERSE = "openverse"
 
     fun search(query: String? = null): String =
         if (query.isNullOrBlank()) "search" else "search?q=${Uri.encode(query)}"

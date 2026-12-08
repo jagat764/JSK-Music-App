@@ -341,9 +341,9 @@ fun SettingsScreen(onBack: () -> Unit) {
         item {
             SettingsSection(title = "Music sources", icon = Icons.Rounded.Cloud) {
                 Text(
-                    "Every source is free and needs no login. If one is empty, " +
-                        "run a check — it reports what actually went wrong instead " +
-                        "of guessing.",
+                    "One catalogue and one lyrics service, both free and with no " +
+                        "login. If either is slow, run a check — it reports what " +
+                        "actually went wrong instead of guessing.",
                     style = MaterialTheme.typography.bodySmall,
                     color = JskColors.TextSecondary
                 )
@@ -405,7 +405,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         item {
             SettingsSection(title = "About", icon = Icons.Rounded.LibraryMusic) {
                 StatRow("Version", BuildConfig.VERSION_NAME)
-                StatRow("Catalogues", "JioSaavn, Audius, Archive")
+                StatRow("Catalogue", "JioSaavn (Indian music)")
                 StatRow("Login required", "No")
                 StatRow("Premium tier", "There isn't one")
                 Spacer(Modifier.height(10.dp))

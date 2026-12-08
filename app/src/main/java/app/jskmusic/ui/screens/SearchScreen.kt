@@ -1,11 +1,8 @@
 package app.jskmusic.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,13 +30,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -102,8 +94,6 @@ fun SearchScreen(
     var query by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
     var results by remember { mutableStateOf(SearchResults()) }
     var loading by remember { mutableStateOf(false) }
-    var degradedSources by remember { mutableStateOf<List<String>>(emptyList()) }
-    var emptyReason by remember { mutableStateOf("Nothing found") }
     var error by remember { mutableStateOf<String?>(null) }
     var language by rememberSaveable { mutableStateOf("All") }
     var showHistory by remember { mutableStateOf(query.isBlank()) }
@@ -122,7 +112,6 @@ fun SearchScreen(
     LaunchedEffect(query) {
         val q = query.trim()
         error = null
-        degradedSources = emptyList()
         showHistory = q.isEmpty()
         if (q.length < 2) {
             results = SearchResults()
@@ -130,29 +119,17 @@ fun SearchScreen(
             return@LaunchedEffect
         }
         loading = true
-        delay(350)
-        // One call that fans out to every source in parallel, each with its own
-        // deadline. Previously the sources were queried one after another, so a
-        // single slow host held the whole result hostage and the screen could sit
-        // on the spinner indefinitely.
-        val outcome = container.api.searchEverythingDetailed(q)
-
-        if (outcome.hasResults) {
-            results = outcome.results
-            degradedSources = buildList {
-                if (!outcome.catalogAnswered) add("main catalogue")
-                if (!outcome.openCatalogueAnswered) add("Audius / Archive")
-                if (!outcome.openverseAnswered) add("Openverse")
-            }
-            container.history.add(q)
+        delay(300)
+        // Single catalogue, single request, bounded so the spinner can never sit
+        // there forever.
+        val fetched = container.api.searchEverything(q)
+        if (fetched.tracks.isEmpty() && fetched.albums.isEmpty() &&
+            fetched.artists.isEmpty() && fetched.playlists.isEmpty()
+        ) {
+            error = "Nothing came back. Check Settings → Music sources."
         } else {
-            // Be specific: "no such song" and "the sources timed out" are
-            // different problems and deserve different messages.
-            error = if (outcome.anySourceAnswered) null else "No source answered in time."
-            emptyReason = when {
-                outcome.anySourceAnswered -> "Nothing found"
-                else -> "Sources did not answer"
-            }
+            results = fetched
+            container.history.add(q)
         }
         loading = false
     }
@@ -168,7 +145,7 @@ fun SearchScreen(
     Box(Modifier.fillMaxSize().background(JskColors.Background)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = if (playerState.current != null) 96.dp else 24.dp)
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             item {
                 SearchField(
@@ -189,20 +166,6 @@ fun SearchScreen(
                             .height(2.dp),
                         color = JskColors.Accent,
                         trackColor = JskColors.SurfaceHigh
-                    )
-                }
-            }
-
-            // Quietly say so when a source missed its deadline: silence would be
-            // indistinguishable from "that song does not exist".
-            if (degradedSources.isNotEmpty() && !loading && !showHistory) {
-                item {
-                    Text(
-                        "Slow just now: ${degradedSources.joinToString(", ")}. " +
-                            "Results may be incomplete.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = JskColors.TextSecondary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -302,13 +265,8 @@ fun SearchScreen(
                 !loading && results.isEmpty -> item {
                     EmptyState(
                         icon = Icons.Rounded.SearchOff,
-                        title = emptyReason,
-                        message = if (emptyReason == "Nothing found") {
-                            "No results for \"${query.trim()}\". Try another spelling."
-                        } else {
-                            "The open catalogues were unreachable just now. " +
-                                "Settings → Music sources reports why."
-                        }
+                        title = "Nothing found",
+                        message = "No results for \"${query.trim()}\". Try another spelling."
                     )
                 }
 
@@ -465,28 +423,6 @@ fun SearchScreen(
             }
         }
 
-        // Inline player: you can start songs and keep browsing results.
-        val current = playerState.current
-        AnimatedVisibility(
-            visible = current != null,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-            if (current != null) {
-                SearchMiniPlayer(
-                    title = current.title,
-                    subtitle = current.artists.ifBlank { "Unknown artist" },
-                    imageUrl = current.imageUrl,
-                    isPlaying = playerState.isPlaying,
-                    isLoading = playerState.isLoading,
-                    progress = if (playerState.durationMs > 0)
-                        playerState.positionMs.toFloat() / playerState.durationMs else 0f,
-                    onToggle = { player.togglePlayPause() },
-                    onNext = { player.next() }
-                )
-            }
-        }
     }
 }
 
@@ -602,89 +538,3 @@ private fun CatalogueHint() {
     }
 }
 
-@Composable
-private fun SearchMiniPlayer(
-    title: String,
-    subtitle: String,
-    imageUrl: String?,
-    isPlaying: Boolean,
-    isLoading: Boolean,
-    progress: Float,
-    onToggle: () -> Unit,
-    onNext: () -> Unit
-) {
-    val animatedProgress by animateFloatAsState(progress.coerceIn(0f, 1f), label = "searchProgress")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(JskColors.SurfaceHighest)
-    ) {
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp),
-            color = JskColors.Accent,
-            trackColor = Color.Transparent
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            app.jskmusic.ui.components.CoverArt(url = imageUrl, size = 40.dp, corner = 6.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = JskColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JskColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (isLoading) {
-                CircularProgressIndicator(
-                    color = JskColors.Accent,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .padding(end = 2.dp)
-                )
-            } else {
-                PlayingBars(isPlaying = isPlaying, modifier = Modifier.padding(end = 8.dp))
-            }
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = JskColors.TextPrimary,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(50))
-                    .pressScale { onToggle() }
-                    .padding(3.dp)
-            )
-            Icon(
-                Icons.Rounded.SkipNext,
-                contentDescription = "Next",
-                tint = JskColors.TextPrimary,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(50))
-                    .pressScale { onNext() }
-                    .padding(2.dp)
-            )
-        }
-    }
-}
