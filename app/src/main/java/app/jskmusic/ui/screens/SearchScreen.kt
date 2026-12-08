@@ -128,26 +128,20 @@ fun SearchScreen(
         }
         loading = true
         delay(350)
-        // Query both catalogues. Audius results are merged into the song list so
-        // one search finds everything; the other tabs stay JioSaavn-only because
-        // Audius has no album/artist/playlist objects in this client.
-        val audiusHits = runCatching { container.api.audiusSearch(q) }.getOrDefault(emptyList())
-        val archiveHits = runCatching { container.api.archiveSearch(q) }.getOrDefault(emptyList())
-        val openHits = audiusHits + archiveHits
-        runCatching { container.api.searchAll(q) }
-            .onSuccess { fetched ->
-                results = fetched.copy(tracks = fetched.tracks + openHits)
-                container.history.add(q)
-            }
-            .onFailure {
-                // JioSaavn failing should not hide Audius results that did arrive.
-                if (openHits.isNotEmpty()) {
-                    results = SearchResults(tracks = openHits)
-                    container.history.add(q)
-                } else {
-                    error = it.message ?: "Something went wrong"
-                }
-            }
+        // One call that fans out to every source in parallel, each with its own
+        // deadline. Previously the sources were queried one after another, so a
+        // single slow host held the whole result hostage and the screen could sit
+        // on the spinner indefinitely.
+        val fetched = container.api.searchEverything(q)
+
+        if (fetched.tracks.isEmpty() && fetched.albums.isEmpty() &&
+            fetched.artists.isEmpty() && fetched.playlists.isEmpty()
+        ) {
+            error = "Nothing came back from any source. Check Settings → Music sources."
+        } else {
+            results = fetched
+            container.history.add(q)
+        }
         loading = false
     }
 

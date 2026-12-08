@@ -24,12 +24,18 @@ data class Track(
     /** Canonical page on the source service, used for sharing. */
     val shareUrl: String? = null,
     /** Which catalogue this came from; ids are namespaced by it. */
-    val source: MusicSource = MusicSource.JIOSAAVN
+    val source: MusicSource = MusicSource.JIOSAAVN,
+    /**
+     * Attribution / licence line for openly licensed sources (Openverse, Archive).
+     * CC content requires credit, so this travels with the track.
+     */
+    val licence: String? = null
 ) {
     val durationMs: Long get() = durationSec * 1000L
 
     val isAudius: Boolean get() = source == MusicSource.AUDIUS
     val isArchive: Boolean get() = source == MusicSource.ARCHIVE
+    val isOpenverse: Boolean get() = source == MusicSource.OPENVERSE
 }
 
 /**
@@ -42,7 +48,8 @@ data class Track(
 enum class MusicSource(val label: String) {
     JIOSAAVN("JioSaavn"),
     AUDIUS("Audius"),
-    ARCHIVE("Internet Archive")
+    ARCHIVE("Internet Archive"),
+    OPENVERSE("Openverse")
 }
 
 @Serializable

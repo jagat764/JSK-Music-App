@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
@@ -97,6 +98,7 @@ fun HomeScreen(
     onOpenStudio: () -> Unit,
     onOpenAudius: () -> Unit,
     onOpenArchive: () -> Unit,
+    onOpenOpenverse: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val container = LocalAppContainer.current
@@ -256,7 +258,8 @@ fun HomeScreen(
                 onToggleSpatial = { player.toggleSpatial() },
                 onOpenStudio = onOpenStudio,
                 onOpenAudius = onOpenAudius,
-                onOpenArchive = onOpenArchive
+                onOpenArchive = onOpenArchive,
+                onOpenOpenverse = onOpenOpenverse
             )
         }
 
@@ -598,7 +601,8 @@ private fun QuickTiles(
     onToggleSpatial: () -> Unit,
     onOpenStudio: () -> Unit,
     onOpenAudius: () -> Unit,
-    onOpenArchive: () -> Unit
+    onOpenArchive: () -> Unit,
+    onOpenOpenverse: () -> Unit
 ) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -648,6 +652,13 @@ private fun QuickTiles(
                 modifier = Modifier.weight(1f),
                 accent = false,
                 onClick = onOpenArchive
+            )
+            QuickTile(
+                label = "Openverse\nCC audio",
+                icon = { Icon(Icons.Rounded.TravelExplore, null, tint = JskColors.TextPrimary) },
+                modifier = Modifier.weight(1f),
+                accent = false,
+                onClick = onOpenOpenverse
             )
         }
         if (recent.isNotEmpty()) {

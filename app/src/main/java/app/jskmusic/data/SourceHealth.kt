@@ -30,6 +30,7 @@ class SourceHealth(private val api: MusicApi) {
         coroutineScope {
             // Explicitly suspend: the probes are all network calls.
             val checks: List<Pair<String, suspend () -> Int>> = listOf(
+                "Openverse" to { api.openverse.probe() },
                 "Internet Archive" to { api.archive.probe() },
                 "Audius" to { api.audius.probe() },
                 "LRCLIB (lyrics)" to { api.lyrics.probe() }
