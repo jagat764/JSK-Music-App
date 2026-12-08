@@ -7,8 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.jskmusic.ui.JskRoot
 import app.jskmusic.ui.Routes
+import app.jskmusic.ui.theme.DynamicAccentProvider
 import app.jskmusic.ui.theme.JskMusicTheme
 
 class MainActivity : ComponentActivity() {
@@ -35,12 +38,27 @@ class MainActivity : ComponentActivity() {
         val startRoute = routeFor(intent?.action ?: intent?.dataString)
 
         setContent {
+            // Watching the player here (tiny, two values) keeps the accent in one
+            // place instead of threading a colour through every screen.
+            val state by container.player.state.collectAsStateWithLifecycle()
+            val settingsState by container.settings.state.collectAsStateWithLifecycle()
+            val playingArtwork = state.current?.imageUrl
+            val dynamicAccent = settingsState.dynamicAccent
+
+            // The accent follows the playing track's artwork. Wrapped around the
+            // theme (not inside it) because the theme reads the accent to build
+            // its colour scheme.
+            DynamicAccentProvider(
+                url = playingArtwork,
+                enabled = dynamicAccent
+            ) {
             JskMusicTheme {
                 JskRoot(
                     container = container,
                     startRoute = startRoute,
                     externalRoute = pendingRoute
                 )
+            }
             }
         }
     }

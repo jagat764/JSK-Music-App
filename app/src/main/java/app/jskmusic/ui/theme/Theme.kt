@@ -27,12 +27,19 @@ object JskColors {
     val Danger = Color(0xFFF15E6C)
 }
 
-private val JskScheme = darkColorScheme(
-    primary = JskColors.Accent,
+/**
+ * The scheme follows [accent], which follows the playing track's artwork.
+ *
+ * Built per accent rather than cached in one val: a dynamic accent that only
+ * recolours our own components and leaves Material's (sliders, switches, ripples)
+ * on the old green looks broken, not dynamic.
+ */
+private fun schemeFor(accent: Color) = darkColorScheme(
+    primary = accent,
     onPrimary = Color.Black,
-    primaryContainer = JskColors.Accent,
+    primaryContainer = accent,
     onPrimaryContainer = Color.Black,
-    secondary = JskColors.AccentDim,
+    secondary = accent.copy(alpha = 0.78f),
     onSecondary = Color.Black,
     background = JskColors.Background,
     onBackground = JskColors.TextPrimary,
@@ -77,8 +84,9 @@ fun JskMusicTheme(content: @Composable () -> Unit) {
             }
         }
     }
+    val accent = LocalAccent.current
     MaterialTheme(
-        colorScheme = JskScheme,
+        colorScheme = schemeFor(accent),
         typography = JskTypography,
         content = content
     )

@@ -143,6 +143,33 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        // ------------------------------------------------------ sound
+        item {
+            SettingsSection(title = "Sound", icon = Icons.Rounded.Tune) {
+                SettingsToggle(
+                    title = "Skip silence",
+                    subtitle = "Jump over long silent stretches in a track",
+                    checked = state.skipSilence,
+                    onCheckedChange = { settings.setSkipSilence(it) }
+                )
+                Spacer(Modifier.height(10.dp))
+                SettingsToggle(
+                    title = "Even out volume",
+                    subtitle = "Trims the loudest tracks so quiet ones are not lost. " +
+                        "An approximation, not measured loudness",
+                    checked = state.normalizeVolume,
+                    onCheckedChange = { settings.setNormalizeVolume(it) }
+                )
+                Spacer(Modifier.height(10.dp))
+                SettingsToggle(
+                    title = "Colour from artwork",
+                    subtitle = "Tint the app with the playing cover's colour",
+                    checked = state.dynamicAccent,
+                    onCheckedChange = { settings.setDynamicAccent(it) }
+                )
+            }
+        }
+
         // ------------------------------------------------------ equalizer
         item {
             SettingsSection(title = "Equalizer", icon = Icons.Rounded.GraphicEq) {
