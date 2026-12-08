@@ -145,17 +145,17 @@ class PlayerController(
     }
 
     /**
-     * Applies the "sound" preferences that live on the player rather than in the
-     * audio pipeline: skip-silence and volume normalisation.
+     * Applies volume normalisation.
      *
-     * Both are native ExoPlayer switches, so they cost nothing when off. They are
-     * re-applied here on every settings change because a controller rebuilt after
-     * a service restart would otherwise silently forget them.
+     * Skip-silence is *not* here: it exists on ExoPlayer but not on the
+     * MediaController this class holds, so PlaybackService owns it instead.
+     *
+     * Re-applied on every settings change because the gain also has to be
+     * restored after a service restart, which builds a fresh player.
      */
     fun syncAudioPreferences(config: AppSettings = settings.current) {
         val c = controller ?: return
         runCatching {
-            c.skipSilenceEnabled = config.skipSilence
             c.volume = if (config.normalizeVolume) NORMALIZED_VOLUME else 1f
         }.onFailure { Log.w(TAG, "Could not apply audio preferences", it) }
     }

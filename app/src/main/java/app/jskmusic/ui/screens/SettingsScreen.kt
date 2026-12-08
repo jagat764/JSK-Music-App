@@ -145,7 +145,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         // ------------------------------------------------------ sound
         item {
-            SettingsSection(title = "Sound", icon = Icons.Rounded.Tune) {
+            SettingsSection(title = "Sound", icon = Icons.Rounded.SurroundSound) {
                 SettingsToggle(
                     title = "Skip silence",
                     subtitle = "Jump over long silent stretches in a track",

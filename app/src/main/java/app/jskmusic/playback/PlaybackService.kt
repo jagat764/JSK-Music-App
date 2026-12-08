@@ -46,6 +46,17 @@ class PlaybackService : MediaSessionService() {
 
         exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
 
+        // Skip-silence only exists on ExoPlayer (not on the MediaController the
+        // UI talks to), so the service owns it and follows settings itself. A
+        // custom command across the session would be more code for the same
+        // result, and would not survive a service restart.
+        exoPlayer.skipSilenceEnabled = container.settings.current.skipSilence
+        container.scope.launch {
+            container.settings.state.collect { config ->
+                runCatching { exoPlayer.skipSilenceEnabled = config.skipSilence }
+            }
+        }
+
         // Attach DSP once the audio session exists, then keep it in sync with
         // whatever the user changes in Settings. `audioSessionId` is an
         // ExoPlayer API, not part of the Player interface.
