@@ -78,10 +78,11 @@ class LyricTrackerTest {
         )
         assertEquals("should target the active item", 2, target.index)
 
-        // The offset is negative when the line must be pushed down the screen:
-        // item 2 scrolled to the top would put its centre at 50 px, but we want it
-        // at 36 % of 1000 = 360 px.
-        val lineCentreInViewport = 50 + target.offsetPx
+        // LazyList's offset is a *forward scroll* offset: the item's top ends up
+        // at -offset px. So a negative offset pushes the line down the screen.
+        // Item 2 scrolled to the top would put its centre at 50 px, but we want it
+        // at 36 % of 1000 = 360 px — i.e. 310 px lower.
+        val lineCentreInViewport = 50 - target.offsetPx
         assertEquals(360f, lineCentreInViewport.toFloat(), 1f)
     }
 
@@ -91,7 +92,7 @@ class LyricTrackerTest {
         // active line, otherwise singing along means staring at the line you have
         // already finished.
         val target = LyricTracker.scrollAnchor(lines, 2, 1_000, lineHeights = { 100f })
-        val activeLineCentre = 50 + target.offsetPx
+        val activeLineCentre = 50 - target.offsetPx
         assertTrue("active line must sit in the upper part of the panel", activeLineCentre < 500)
     }
 
