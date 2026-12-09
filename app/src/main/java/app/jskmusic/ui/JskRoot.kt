@@ -145,9 +145,16 @@ private fun JskRootContent(
                         player = player,
                         currentTrack = playerState.current,
                         isPlaying = playerState.isPlaying,
-                        progress = if (playerState.durationMs > 0)
-                            (playerState.positionMs.toFloat() / playerState.durationMs).coerceIn(0f, 1f)
-                        else 0f
+                        // Quantised to 0.5 %: the bar is a two-pixel hairline, so
+                        // finer steps are invisible, and this keeps the bar from
+                        // recomposing on every position tick.
+                        progress = if (playerState.durationMs > 0) {
+                            val fraction = (playerState.positionMs.toFloat() / playerState.durationMs)
+                                .coerceIn(0f, 1f)
+                            (fraction * 200).toInt() / 200f
+                        } else {
+                            0f
+                        }
                     )
                 }
             ) { padding ->
