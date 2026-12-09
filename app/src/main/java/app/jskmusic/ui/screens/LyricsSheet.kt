@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -131,11 +132,18 @@ fun LyricsSheet(
                 // line changes: yanking the list back mid-scroll is maddening, and
                 // treating a deliberate scroll as "I want to read ahead" is what
                 // every karaoke UI does.
-                LaunchedEffect(listState.isScrollInProgress) {
-                    if (listState.isScrollInProgress) following = false
+                //
+                // This watches *drag interactions*, not `isScrollInProgress` —
+                // our own programmatic scroll also flips that flag, so using it
+                // would make the panel stop following itself after one line.
+                LaunchedEffect(listState) {
+                    listState.interactionSource.interactions.collect { interaction ->
+                        if (interaction is DragInteraction.Start) following = false
+                    }
                 }
                 LaunchedEffect(activeIndex) {
-                    if (activeIndex >= 0) following = true
+                    // Re-arm after the song moves on, but never mid-drag.
+                    if (activeIndex >= 0 && !listState.isScrollInProgress) following = true
                 }
 
                 LaunchedEffect(activeIndex, viewportPx, following, synced) {
