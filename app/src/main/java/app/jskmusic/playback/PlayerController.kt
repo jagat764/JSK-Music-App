@@ -75,6 +75,7 @@ class PlayerController(
     @Volatile private var restored: Boolean = false
 
     private var resolveJob: Job? = null
+    private var positionTicker: Job? = null
     private var sleepJob: Job? = null
     private var radioJob: Job? = null
 
@@ -170,6 +171,36 @@ class PlayerController(
         spatial.level = (1 + (config.spatialIntensity.coerceIn(0, 100) / 100f) * 15f).toInt()
     }
 
+    /**
+     * Drives [PlayerUiState.positionMs] while music is playing.
+     *
+     * Without this the position only changes on discrete player events — a
+     * pause, a skip, a seek. During steady playback it is frozen, which the
+     * lyrics sheet reads directly, so a highlighted line would sit still for the
+     * whole verse and then jump. 200 ms is smooth enough for a line highlight and
+     * for a 500 ms-throttled progress bar, and cheap enough to run indefinitely.
+     */
+    private fun startPositionTicker() {
+        if (positionTicker?.isActive == true) return
+        positionTicker = scope.launch {
+            while (true) {
+                val c = controller
+                if (c != null && c.isPlaying) {
+                    val position = runCatching { c.currentPosition }.getOrNull()
+                    if (position != null) {
+                        val current = _state.value
+                        // Ignore the tick if the player is mid-transition and
+                        // reports a position from the outgoing track.
+                        if (current.isPlaying) {
+                            _state.value = current.copy(positionMs = position.coerceAtLeast(0))
+                        }
+                    }
+                }
+                delay(POSITION_TICK_MS)
+            }
+        }
+    }
+
     fun start() {
         if (controller != null || building) return
         building = true
@@ -182,6 +213,7 @@ class PlayerController(
                 mediaController.addListener(errorListener)
                 syncState(mediaController)
                 syncAudioPreferences(settings.current)
+                startPositionTicker()
             }.onFailure { Log.e(TAG, "Controller connection failed", it) }
             building = false
         }, ContextCompat.getMainExecutor(context))
@@ -753,6 +785,9 @@ class PlayerController(
          * without ever clipping — honest about being an approximation.
          */
         const val NORMALIZED_VOLUME = 0.87f
+
+        /** How often the UI position is refreshed while playing. */
+        const val POSITION_TICK_MS = 200L
         const val PLAYBACK_FAILED = "This song could not be played. Skipping…"
     }
 }

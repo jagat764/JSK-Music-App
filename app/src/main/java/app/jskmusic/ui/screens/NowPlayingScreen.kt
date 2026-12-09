@@ -482,7 +482,8 @@ fun NowPlayingScreen(onBack: () -> Unit) {
             LyricsSheet(
                 track = track,
                 positionMs = state.positionMs,
-                onDismiss = { showLyrics = false }
+                onDismiss = { showLyrics = false },
+                onSeekTo = { player.seekTo(it) }
             )
         }
     }
