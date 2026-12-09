@@ -90,14 +90,14 @@ class LyricTrackerTest {
         // Whatever the bias, more than half the viewport must remain below the
         // active line, otherwise singing along means staring at the line you have
         // already finished.
-        val target = LyricTracker.scrollAnchor(lines, 2, 1_000) { 100f }
+        val target = LyricTracker.scrollAnchor(lines, 2, 1_000, lineHeights = { 100f })
         val activeLineCentre = 50 + target.offsetPx
         assertTrue("active line must sit in the upper part of the panel", activeLineCentre < 500)
     }
 
     @Test
     fun noActiveLineMeansNoScroll() {
-        val target = LyricTracker.scrollAnchor(lines, -1, 1_000) { 100f }
+        val target = LyricTracker.scrollAnchor(lines, -1, 1_000, lineHeights = { 100f })
         assertEquals(0, target.index)
         assertEquals(0, target.offsetPx)
     }
